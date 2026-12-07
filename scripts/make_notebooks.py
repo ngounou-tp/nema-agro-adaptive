@@ -165,7 +165,7 @@ EVAL = [
          "for name in ('HF_TOKEN', 'ADAPTION_API_KEY', 'KAGGLE_USERNAME', 'KAGGLE_KEY'):\n"
          "    try:\n        os.environ[name] = secrets.get_secret(name)\n    except Exception:\n        print('secret not set (fine if you skip the part that needs it):', name)"),
     code("!git clone -q $REPO kit\n%cd kit\n"
-         "!pip install -q -U transformers peft bitsandbytes accelerate huggingface_hub kagglehub adaption\n"
+         "!pip install -q -U transformers peft bitsandbytes accelerate huggingface_hub kagglehub adaption zstandard\n"
          "!bash scripts/build_all.sh > /dev/null && echo 'datasets rebuilt'\n"
          "!nvidia-smi --query-gpu=name,memory.total --format=csv"),
     code("# The rebuilt test set must be the one frozen by notebook 1 (committed to GitHub), or results are not comparable.\n"
@@ -182,7 +182,8 @@ EVAL = [
     md("## B. Copy the trained weights from Adaption to Hugging Face (skip if already there)\n\n"
        "No-code alternative: in the Adaption app, open the trained model, click **Weights export** to download the archive, "
        "create an empty model repo on huggingface.co and upload the extracted files with **Add file \u2192 Upload files**."),
-    code("import glob, tarfile\nfrom pathlib import Path\nfrom adaption import Adaption\nfrom huggingface_hub import HfApi\n\n"
+    code("import glob\nfrom pathlib import Path\nfrom adaption import Adaption\nfrom huggingface_hub import HfApi\n"
+         "from automation.checkpoint_archive import extract_checkpoint  # handles .tar.zst, .tar.gz and ZIP\n\n"
          "assert ADAPTION_RUN_ID, 'set ADAPTION_RUN_ID in part A'\n"
          "client = Adaption()  # reads ADAPTION_API_KEY\n"
          "run = client.autoscientist.get(ADAPTION_RUN_ID)\n"
@@ -190,9 +191,8 @@ EVAL = [
          "assert getattr(run, 'download_available', False), 'run not finished or no download yet: use the no-code path above'\n"
          "# streamed download of the best checkpoint (see docs: AutoScientist > Download the model)\n"
          "with client.autoscientist.with_streaming_response.download(ADAPTION_RUN_ID) as resp:\n"
-         "    resp.stream_to_file('best-checkpoint.tgz')\n"
-         "Path('best-checkpoint').mkdir(exist_ok=True)\n"
-         "with tarfile.open('best-checkpoint.tgz') as t:\n    t.extractall('best-checkpoint')\n"
+         "    resp.stream_to_file('best-checkpoint.download')\n"
+         "extract_checkpoint(Path('best-checkpoint.download'), Path('best-checkpoint'))\n"
          "adapter_dir = str(Path(glob.glob('best-checkpoint/**/adapter_config.json', recursive=True)[0]).parent)\n"
          "print('adapter files:', os.listdir(adapter_dir))\n"
          "api = HfApi(token=os.environ['HF_TOKEN'])\n"

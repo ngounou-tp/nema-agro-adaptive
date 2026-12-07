@@ -5,5 +5,6 @@ python-dotenv>=1.0
 # publishing
 huggingface_hub>=0.26
 kagglehub>=0.3
+zstandard>=0.22   # Adaption's AutoScientist weights download is a zstd-compressed tar (automation/checkpoint_archive.py)
 # GPU evaluation (Kaggle notebook installs these itself)
 # transformers, peft, bitsandbytes, accelerate, torch

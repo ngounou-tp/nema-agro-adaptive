@@ -31,6 +31,13 @@ def zip_bytes(files: dict[str, bytes]) -> bytes:
     return buf.getvalue()
 
 
+def zstd_bytes(data: bytes, frames: int = 1) -> bytes:
+    """zstd-compress `data`, split over `frames` concatenated frames (as some streaming writers produce)."""
+    import zstandard
+    step = -(-len(data) // frames)
+    return b"".join(zstandard.ZstdCompressor().compress(data[i:i + step]) for i in range(0, len(data), step))
+
+
 def gzip_bytes(data: bytes, filename: str = "") -> bytes:
     buf = io.BytesIO()
     with gzip.GzipFile(filename=filename, mode="wb", fileobj=buf) as g:
@@ -71,6 +78,38 @@ class CheckpointArchiveTests(unittest.TestCase):
         self.archive.write_bytes(gzip_bytes(zip_bytes({"adapter/adapter_config.json": CONFIG.encode()}), "best.zip"))
         extract_checkpoint(self.archive, self.out)
         self.assert_config_extracted()
+
+    def test_zstd_tar(self):  # what Adaption's AutoScientist download really is, despite content-type application/gzip
+        self.archive.write_bytes(zstd_bytes(tar_bytes({"adapter/adapter_config.json": CONFIG.encode()})))
+        extract_checkpoint(self.archive, self.out)
+        self.assert_config_extracted()
+
+    def test_multi_frame_zstd_tar(self):
+        files = {"adapter/adapter_config.json": CONFIG.encode(), "adapter/adapter_model.safetensors": os.urandom(50_000)}
+        self.archive.write_bytes(zstd_bytes(tar_bytes(files), frames=4))
+        extract_checkpoint(self.archive, self.out)
+        self.assert_config_extracted()
+
+    def test_zstd_tar_with_python_stdlib_backend(self):
+        try:
+            from compression import zstd  # noqa: F401  (Python 3.14+)
+        except ImportError:
+            self.skipTest("compression.zstd needs Python 3.14")
+        from automation import checkpoint_archive
+        self.archive.write_bytes(zstd_bytes(tar_bytes({"adapter/adapter_config.json": CONFIG.encode()})))
+        original = checkpoint_archive._zstandard_module
+        checkpoint_archive._zstandard_module = lambda: None  # force the stdlib path
+        try:
+            extract_checkpoint(self.archive, self.out)
+        finally:
+            checkpoint_archive._zstandard_module = original
+        self.assert_config_extracted()
+
+    def test_truncated_zstd_is_reported(self):
+        full = zstd_bytes(tar_bytes({"adapter/adapter_model.safetensors": os.urandom(200_000)}))
+        self.archive.write_bytes(full[: len(full) // 2])
+        with self.assertRaisesRegex(ArchiveError, "truncated|corrupt"):
+            extract_checkpoint(self.archive, self.out)
 
     def test_gzipped_single_file_names_what_is_inside(self):
         header = b'{"__metadata__":{}}'
