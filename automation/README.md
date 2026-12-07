@@ -11,7 +11,7 @@ GitHub repo -> **Settings -> Secrets and variables -> Actions -> New repository 
 | Secret | Where to get it |
 | --- | --- |
 | `HF_TOKEN` | huggingface.co -> Settings -> Access Tokens -> New token, type **Write** |
-| `KAGGLE_USERNAME`, `KAGGLE_KEY` | kaggle.com -> Settings -> API -> Create New Token (the two values in kaggle.json). Probably already set for the Kaggle sync workflow |
+| `KAGGLE_USERNAME` + `KAGGLE_API_TOKEN` | your Kaggle username, and the token from kaggle.com -> Settings -> API -> Create New Token (starts with `KGAT_`). An older kaggle.json key also works: put its `key` in `KAGGLE_KEY` instead. The run checks them first and says which one to fix |
 | `ADAPTION_API_KEY` | Adaption dashboard -> API keys. Optional but recommended: the workflow then reads the base model, the win rate, the LoRA settings and your Adaptive Data history itself, copies the weights to Hugging Face if they are not there, and publishes the data AutoScientist really trained on |
 
 Your Kaggle account must be phone-verified (GPU + Internet).

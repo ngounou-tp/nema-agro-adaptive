@@ -49,10 +49,8 @@ def publish_hf(p, cfg, rel, token):
 
 
 def kaggle_api():
-    from kaggle.api.kaggle_api_extended import KaggleApi
-    a = KaggleApi()
-    a.authenticate()
-    return a
+    from automation.kaggle_auth import kaggle_api as checked_api
+    return checked_api()
 
 
 def exists(get) -> bool:

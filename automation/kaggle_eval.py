@@ -150,10 +150,8 @@ def notebook(st: dict, sha: str, budget: int) -> dict:
 
 
 def api():
-    from kaggle.api.kaggle_api_extended import KaggleApi
-    a = KaggleApi()
-    a.authenticate()
-    return a
+    from automation.kaggle_auth import kaggle_api
+    return kaggle_api()
 
 
 def push():

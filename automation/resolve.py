@@ -23,6 +23,7 @@ from pathlib import Path
 from automation.checkpoint_archive import extract_checkpoint
 from automation.common import (NAMES, env, fail, gh_output, gh_summary, is_placeholder, load_cfg, project,
                                save_cfg, save_state)
+from automation.kaggle_auth import kaggle_api
 
 # --------------------------------------------------------------------------------------- licences
 # rank: higher = stricter. A dataset built from several sources takes the strictest one.
@@ -188,8 +189,10 @@ def main():
              "then GitHub repo -> Settings -> Secrets and variables -> Actions -> New repository secret `HF_TOKEN`.")
     kaggle_user = env("KAGGLE_USERNAME")
     if not kaggle_user or not (env("KAGGLE_KEY") or env("KAGGLE_API_TOKEN")):
-        fail("The `KAGGLE_USERNAME` / `KAGGLE_KEY` secrets are missing (kaggle.com -> Settings -> API -> Create New Token; "
-             "copy `username` and `key` from kaggle.json into two GitHub secrets).")
+        fail("Kaggle secrets are missing. Set `KAGGLE_USERNAME` (your Kaggle username) and either `KAGGLE_API_TOKEN` "
+             "(kaggle.com -> Settings -> API -> Create New Token; starts with KGAT_) or `KAGGLE_KEY` (the key of an "
+             "older kaggle.json).")
+    kaggle_api()  # fail now, with the fix, rather than as a bare 401 later in the run
 
     from huggingface_hub import HfApi, hf_hub_download
     api = HfApi(token=token)
