@@ -11,6 +11,7 @@ Follow the playbook document step by step; this README is only the map.
 | Build the training files + frozen test set | Kaggle notebook 1 (CPU) | `notebooks/kaggle_1_build_data.ipynb` |
 | Improve, Invent, Expand, Visualize, train | Adaption app | upload `agro_adaption_seed.csv` / `waste_adaption_seed.csv` |
 | Benchmark, cards, publish to Hugging Face + Kaggle | Kaggle notebook 2 (GPU) | `notebooks/kaggle_2_eval_and_release.ipynb` |
+| **Or all of Steps 11-14 in one click** (benchmark, cards, publish, demo, submission pack) | GitHub Actions -> Release | `.github/workflows/release.yml`, see `automation/README.md` |
 | Demo / serving / NEMA integration | Hugging Face Space or GPU server; Laravel + Flutter | `demo/`, `serve/`, `integration/` |
 
 ## Folder map

@@ -144,6 +144,7 @@ def main():
     print(f"base model: {base_id}")
     t0 = time.time()
     model, tok = load(base_id, a.adapter)
+    timing = {"rows": len(rows), "per_bucket": a.per_bucket, "batch_size": a.batch_size, "load_s": round(time.time() - t0, 1), "gen_s": 0.0}
     Path(a.out).parent.mkdir(parents=True, exist_ok=True)
     runs = [("base", False, None), ("adapted", True, None)]
     if a.fewshot:
@@ -151,12 +152,16 @@ def main():
         shots = {t: fewshot_prefix(train_rows, t, a.fewshot) for t in {r["task"] for r in rows}}
         runs.insert(1, (f"base{a.fewshot}shot", False, shots))
     for name, on, shots in runs:
+        t1 = time.time()
         preds = generate(model, tok, rows, a.batch_size, on, shots)
+        timing["gen_s"] = round(timing["gen_s"] + time.time() - t1, 1)
         with open(f"{a.out}_{name}.jsonl", "w", encoding="utf-8") as f:
             for r, text in preds:
                 f.write(json.dumps({"id": r["id"], "task": r["task"], "split": r["split"], "lang": r["lang"],
                                     "completion": r["completion"], "output": text, "model": name}, ensure_ascii=False) + "\n")
         print(f"wrote {a.out}_{name}.jsonl ({time.time() - t0:.0f}s so far)")
+    # used by the automated release to size the full run from a short trial run
+    Path(f"{a.out}_timing.json").write_text(json.dumps(timing, indent=2))
 
 
 if __name__ == "__main__":

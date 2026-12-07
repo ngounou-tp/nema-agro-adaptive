@@ -64,6 +64,12 @@ def main(project, adapter_dir):
     test = read_jsonl(BUILD / project / "test.jsonl")
     tasks = sorted({r["task"] for r in train + test})
     example = next(r for r in test if r["task"] == tasks[0])
+    by_task, by_lang = stats["train_by_task"], stats["train_by_lang"]
+    if final.exists():  # describe the file that is actually published
+        from collections import Counter
+        fin = read_jsonl(final)
+        by_task = dict(Counter(r.get("task") or "other" for r in fin).most_common())
+        by_lang = dict(Counter(r.get("lang") or "unlabelled" for r in fin).most_common())
 
     common = {
         "BASE_MODEL": cfg["base_model"], "LICENSE": cfg["license"], "DATA_LICENSE": cfg["data_license"],
@@ -82,8 +88,8 @@ def main(project, adapter_dir):
         "KAGGLE_NOTEBOOK": cfg["kaggle_notebook_url"], "KAGGLE_DATASET": f"https://www.kaggle.com/datasets/{cfg['kaggle_dataset_handle']}",
         "LIMITATIONS": cfg["limitations"], "AUTHOR": cfg["author"], "PROJECT_URL": cfg["project_url"],
         "TRAIN_N": len(read_jsonl(final)) if final.exists() else stats["train"],
-        "TRAIN_BY_TASK": ", ".join(f"{k} {v}" for k, v in stats["train_by_task"].items()),
-        "TRAIN_BY_LANG": ", ".join(f"{k} {v}" for k, v in stats["train_by_lang"].items()),
+        "TRAIN_BY_TASK": ", ".join(f"{k} {v}" for k, v in by_task.items()),
+        "TRAIN_BY_LANG": ", ".join(f"{k} {v}" for k, v in by_lang.items()),
         "HOW_MADE": cfg["how_made"],
         "SOURCES_TABLE": "| Source | Publisher / link | Licence |\n| --- | --- | --- |\n" + "\n".join(f"| {a} | {b} | {c} |" for a, b, c in cfg["sources"]),
     }
