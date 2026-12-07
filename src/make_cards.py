@@ -24,10 +24,6 @@ TASK_DESCRIPTIONS = {
     "agro_symptom_triage": "Symptom description -> problem from the context table (or unknown), technician flag, first actions",
     "agro_input_safety": "Pesticide question -> safe decision; dose only if on the label in context",
     "agro_advice_mcq": "Knowledge check from fiches techniques (multiple choice)",
-    "waste_sort": "Waste item -> category, valorisable, hazardous, what to do",
-    "waste_pickup_extract": "Pickup request -> city, neighbourhood, type, bags, urgency, contact",
-    "waste_compost_calc": "Tonnage + parameters -> organic kg, compost kg, value",
-    "waste_hygiene_mcq": "Knowledge check on sanitation (multiple choice)",
 }
 
 
@@ -119,7 +115,7 @@ def main(project, adapter_dir):
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
-    ap.add_argument("--project", choices=["agro", "waste"], required=True)
+    ap.add_argument("--project", choices=["agro"], required=True)
     ap.add_argument("--adapter-dir", default=None)
     a = ap.parse_args()
     main(a.project, a.adapter_dir)

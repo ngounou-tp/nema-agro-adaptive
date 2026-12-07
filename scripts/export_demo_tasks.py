@@ -9,7 +9,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from src.common import BUILD, ROOT, read_jsonl  # noqa: E402
 
 ap = argparse.ArgumentParser()
-ap.add_argument("--project", choices=["agro", "waste"], required=True)
+ap.add_argument("--project", choices=["agro"], required=True)
 a = ap.parse_args()
 tasks = {}
 for r in read_jsonl(BUILD / a.project / "test.jsonl"):

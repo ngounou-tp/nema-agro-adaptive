@@ -1,4 +1,4 @@
-"""Shared helpers for the NEMA-Agro / REVALO-Waste starter kit.
+"""Shared helpers for the NEMA-Agro starter kit.
 
 Every generated example is one JSON object with these keys:
     id           unique id (task + hash)

@@ -28,7 +28,7 @@ BUILD_SOURCES = """\
 | `data/seeds/wfp_food_prices_cmr.csv` | WFP / HDX *Cameroon - Food Prices* (real market prices, XAF) | the reference prices in `agro_unit_price` |
 | `data/seeds/wfp_markets_cmr.csv` | WFP / HDX *Cameroon - Markets* (market names, regions, coordinates) | reference only |
 | `data/seeds/manual_listings.csv` | your real WhatsApp/Facebook messages, anonymised (target 20 per language) | half go to the `test_real` split |
-| `data/seeds/advice_mcq.csv`, `data/seeds/hygiene_mcq.csv` | your MCQs from the fiches (target 40-80) | test set only, never training |
+| `data/seeds/advice_mcq.csv` | your MCQs from the fiches (target 40-80) | test set only, never training |
 | `data/seeds/symptom_table.csv` | crop symptoms and actions | agro knowledge examples |
 | `data/lexicon/pcm_review_sheet.csv` | every Pidgin string, for one native speaker to check | not used by the build; copy corrections back into the lexicon |
 
@@ -82,8 +82,7 @@ print('real messages per language:', {l: sum(r['lang'].strip() == l for r in msg
 bad = [r['message'][:50] for r in msgs
        if r['product'].strip() not in {p['id'] for p in lex['products']} or r['unit'].strip() not in lex['units']]
 assert not bad, f'manual_listings.csv uses product or unit codes missing from the lexicon: {bad}'
-for name in ('advice_mcq.csv', 'hygiene_mcq.csv'):
-    print(f'{name}: {len(filled(SEEDS / name, "question"))} MCQs (target 40-80, all go to the test set)')
+print(f'advice_mcq.csv: {len(filled(SEEDS / "advice_mcq.csv", "question"))} MCQs (target 40-80, all go to the test set)')
 """
 
 BUILD_WFP_USED = """\
@@ -126,7 +125,7 @@ BUILD = [
        "dataset created from the GitHub repo (Datasets → New Dataset → GitHub link). With Internet On, the next cell clones "
        "the repo instead. Then *Run All* (about 2 minutes).\n\n"
        "Your own data goes in the GitHub repo first (edit in the GitHub web editor): `data/seeds/manual_listings.csv` "
-       "(real messages), `data/seeds/advice_mcq.csv` and `data/seeds/hygiene_mcq.csv` (MCQs), `data/seeds/symptom_table.csv`. "
+       "(real messages), `data/seeds/advice_mcq.csv` (MCQs), `data/seeds/symptom_table.csv`. "
        "After a push, update the Kaggle dataset (its page → Update / New version) so the notebook sees the change."),
     md(BUILD_SOURCES),
     code(GET_KIT),
@@ -137,14 +136,13 @@ BUILD = [
     code(BUILD_WFP_USED),
     code("import json, shutil, os\n"
          "os.makedirs('/kaggle/working/for_adaption', exist_ok=True)\n"
-         "for p in ('agro', 'waste'):\n"
-         "    shutil.copy(f'data/build/{p}/adaption_seed.csv', f'/kaggle/working/for_adaption/{p}_adaption_seed.csv')\n"
-         "    shutil.copy(f'data/build/{p}/test.jsonl', f'/kaggle/working/for_adaption/{p}_test_DO_NOT_UPLOAD.jsonl')\n"
-         "    s = json.load(open(f'data/build/{p}/stats.json'))\n"
-         "    print(p, 'train', s['train'], 'test', s['test'], 'leaks', s['leaks'])\n"
+         "shutil.copy('data/build/agro/adaption_seed.csv', '/kaggle/working/for_adaption/agro_adaption_seed.csv')\n"
+         "shutil.copy('data/build/agro/test.jsonl', '/kaggle/working/for_adaption/agro_test_DO_NOT_UPLOAD.jsonl')\n"
+         "s = json.load(open('data/build/agro/stats.json'))\n"
+         "print('agro train', s['train'], 'test', s['test'], 'leaks', s['leaks'])\n"
          "print(os.listdir('/kaggle/working/for_adaption'))"),
-    md("**Next:** open the **Output** panel (right side), download `agro_adaption_seed.csv` and `waste_adaption_seed.csv`, "
-       "and upload them in the Adaption app (playbook section 7). Never upload the `*_test_DO_NOT_UPLOAD.jsonl` files.\n\n"
+    md("**Next:** open the **Output** panel (right side), download `agro_adaption_seed.csv` "
+       "and upload it in the Adaption app (playbook section 7). Never upload `agro_test_DO_NOT_UPLOAD.jsonl`.\n\n"
        "If you changed seeds, commit the rebuilt `data/build/agro/test.jsonl` to GitHub too (download it from `kit/data/build/agro/`)."),
 ]
 
@@ -156,10 +154,10 @@ EVAL = [
        "`ADAPTION_API_KEY` (only for part B), `KAGGLE_USERNAME` and `KAGGLE_KEY` (from your kaggle.json, for part E)."),
     md("## A. Settings"),
     code("REPO = 'https://github.com/YOUR_GITHUB_USER/nema-agro-adaptive.git'\n"
-         "PROJECT = 'agro'                         # 'agro' or 'waste'\n"
+         "PROJECT = 'agro'\n"
          "HF_USER = 'YOUR_HF_USER'\n"
          "KAGGLE_USER = 'YOUR_KAGGLE_USER'\n"
-         "ADAPTER = f'{HF_USER}/nema-agro-lora' if PROJECT == 'agro' else f'{HF_USER}/revalo-waste-lora'\n"
+         "ADAPTER = f'{HF_USER}/nema-agro-lora'\n"
          "ADAPTION_RUN_ID = ''   # AutoScientist run id: fill it to let part B copy the weights to Hugging Face for you\n"
          "BASE = 'Qwen/Qwen3.5-9B'  # the exact base model you chose in AutoScientist (official Hugging Face id)\n"
          "PER_BUCKET = 40          # test examples per task and split; 25 if your GPU quota is short\n\n"
@@ -212,9 +210,9 @@ EVAL = [
          "cfg.update({\n"
          "    'hf_user': HF_USER, 'kaggle_user': KAGGLE_USER, 'base_model': BASE,\n"
          "    'hf_model_repo': ADAPTER,\n"
-         "    'hf_dataset_repo': f\"{HF_USER}/{'nema-agro' if PROJECT == 'agro' else 'revalo-waste'}-dataset\",\n"
-         "    'kaggle_model_handle': f\"{KAGGLE_USER}/{'nema-agro' if PROJECT == 'agro' else 'revalo-waste'}/transformers/lora-v1\",\n"
-         "    'kaggle_dataset_handle': f\"{KAGGLE_USER}/{'nema-agro' if PROJECT == 'agro' else 'revalo-waste'}-dataset\",\n"
+         "    'hf_dataset_repo': f'{HF_USER}/nema-agro-dataset',\n"
+         "    'kaggle_model_handle': f'{KAGGLE_USER}/nema-agro/transformers/lora-v1',\n"
+         "    'kaggle_dataset_handle': f'{KAGGLE_USER}/nema-agro-dataset',\n"
          "    'github_repo': REPO.removesuffix('.git'),\n"
          "    'kaggle_notebook_url': 'PASTE the public URL of this notebook',\n"
          "    'eval_time': 'PASTE how long part C took',\n"

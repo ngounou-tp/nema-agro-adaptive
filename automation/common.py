@@ -11,14 +11,13 @@ STATE = ROOT / "results" / "release_state.json"   # what the run resolved (users
 
 NAMES = {  # per project: HF/Kaggle slugs and display names
     "agro": {"slug": "nema-agro", "title": "NEMA-Agro", "space": "nema-agro-demo"},
-    "waste": {"slug": "revalo-waste", "title": "REVALO-Waste", "space": "nema-agro-demo"},
 }
 
 
 def project() -> str:
     p = os.environ.get("PROJECT", "agro").strip() or "agro"
     if p not in NAMES:
-        sys.exit(f"PROJECT must be agro or waste, got {p!r}")
+        sys.exit(f"PROJECT must be one of {', '.join(NAMES)}, got {p!r}")
     return p
 
 

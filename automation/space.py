@@ -1,7 +1,7 @@
 """Step 6 of the automated release: the live demo (old Step 13).
 
 Creates or updates the Hugging Face Space <hf_user>/nema-agro-demo (Gradio, ZeroGPU), uploads demo/, sets the
-BASE_MODEL / AGRO_ADAPTER / WASTE_ADAPTER variables, waits for "Running", calls it once through the API as a
+BASE_MODEL / AGRO_ADAPTER variables, waits for "Running", calls it once through the API as a
 smoke test, then opens it in a headless browser, ticks "Also show the base model's answer", presses Run and saves
 the side-by-side screenshot (reports/<p>_demo.png) and a short screen recording (media/demo_clip.webm) for the video.
 
@@ -55,14 +55,11 @@ def deploy(api, space_id, cfg, st):
         print("ZeroGPU not available for this account:", e)
 
     folder = Path(tempfile.mkdtemp())
-    for f in ("app.py", "requirements.txt", "tasks_agro.json", "tasks_waste.json"):
+    for f in ("app.py", "requirements.txt", "tasks_agro.json"):
         shutil.copy(ROOT / "demo" / f, folder / f)
     (folder / "README.md").write_text(SPACE_README.format(adapter=st["adapter"], base=cfg["base_model"]), encoding="utf-8")
     api.add_space_variable(space_id, "BASE_MODEL", cfg["base_model"])
-    api.add_space_variable(space_id, "AGRO_ADAPTER", st["adapter"] if st["project"] == "agro" else f"{st['hf_user']}/nema-agro-lora")
-    waste = f"{st['hf_user']}/revalo-waste-lora"
-    if api.repo_exists(waste):
-        api.add_space_variable(space_id, "WASTE_ADAPTER", waste)
+    api.add_space_variable(space_id, "AGRO_ADAPTER", st["adapter"])
     api.upload_folder(folder_path=str(folder), repo_id=space_id, repo_type="space", commit_message="Deploy demo")
     return hardware_ok
 

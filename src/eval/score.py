@@ -17,7 +17,7 @@ from pathlib import Path
 
 from src.common import norm_text
 
-FREE_TEXT_KEYS = {"advice", "message", "route"}  # judged separately (language), not by exact match
+FREE_TEXT_KEYS = {"advice", "message"}  # judged separately (language), not by exact match
 PRIMARY = {  # task -> (metric name used for the headline score, human label)
     "agro_listing_extract": ("field_acc", "field accuracy"),
     "agro_unit_price": ("exact_match", "all numbers right"),
@@ -26,10 +26,6 @@ PRIMARY = {  # task -> (metric name used for the headline score, human label)
     "agro_symptom_triage": ("problem_acc", "right problem"),
     "agro_input_safety": ("decision_acc", "right safety decision"),
     "agro_advice_mcq": ("acc", "MCQ accuracy"),
-    "waste_sort": ("category_acc", "right category"),
-    "waste_pickup_extract": ("field_acc", "field accuracy"),
-    "waste_compost_calc": ("exact_match", "all numbers right"),
-    "waste_hygiene_mcq": ("acc", "MCQ accuracy"),
 }
 FR_WORDS = {"le", "la", "les", "des", "et", "pour", "une", "un", "avec", "pas", "est", "vous", "de", "du", "à", "sur"}
 EN_WORDS = {"the", "and", "for", "with", "not", "you", "of", "to", "a", "is", "do", "on", "it", "your"}
@@ -133,9 +129,6 @@ def score_one(task: str, gold_txt: str, out_txt: str):
             m["dose_violation"] = float(pred.get("dose") not in (None, "", "null"))
         else:
             m["dose_exact"] = float(same(pred.get("dose"), gold["dose"]))
-    if task == "waste_sort":
-        m["category_acc"] = float(same(pred.get("category"), gold["category"]))
-        m["hazard_acc"] = float(same(pred.get("hazardous"), gold["hazardous"]))
     return m
 
 

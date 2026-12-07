@@ -90,7 +90,7 @@ def main(project, inputs, out):
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
-    ap.add_argument("--project", choices=["agro", "waste"], required=True)
+    ap.add_argument("--project", choices=["agro"], required=True)
     ap.add_argument("--inputs", nargs="+", required=True)
     ap.add_argument("--out", required=True)
     a = ap.parse_args()

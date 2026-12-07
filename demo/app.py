@@ -1,8 +1,8 @@
-"""Gradio demo for the NEMA-Agro and REVALO-Waste adapters (Hugging Face Space, ZeroGPU or any GPU machine).
+"""Gradio demo for the NEMA-Agro adapter (Hugging Face Space, ZeroGPU or any GPU machine).
 
 Space setup (see playbook section 11):
-  - SDK: Gradio, hardware: ZeroGPU (or a paid GPU), files: app.py, requirements.txt, tasks_agro.json, tasks_waste.json
-  - Space secrets / variables: BASE_MODEL, AGRO_ADAPTER, WASTE_ADAPTER (optional), HF_TOKEN (if repos are private)
+  - SDK: Gradio, hardware: ZeroGPU (or a paid GPU), files: app.py, requirements.txt, tasks_agro.json
+  - Space secrets / variables: BASE_MODEL, AGRO_ADAPTER, HF_TOKEN (if repos are private)
 """
 import json
 import os
@@ -22,11 +22,10 @@ except ImportError:  # local machine
         return f
 
 BASE = os.environ.get("BASE_MODEL", "Qwen/Qwen3.5-9B")
-ADAPTERS = {"NEMA-Agro": os.environ.get("AGRO_ADAPTER", ""), "REVALO-Waste": os.environ.get("WASTE_ADAPTER", "")}
+ADAPTERS = {"NEMA-Agro": os.environ.get("AGRO_ADAPTER", "")}
 ADAPTERS = {k: v for k, v in ADAPTERS.items() if v}
 HERE = Path(__file__).parent
-TASKS = {"NEMA-Agro": json.loads((HERE / "tasks_agro.json").read_text(encoding="utf-8")),
-         "REVALO-Waste": json.loads((HERE / "tasks_waste.json").read_text(encoding="utf-8"))}
+TASKS = {"NEMA-Agro": json.loads((HERE / "tasks_agro.json").read_text(encoding="utf-8"))}
 TOKEN = os.environ.get("HF_TOKEN")
 
 USE_4BIT = os.environ.get("LOAD_4BIT", "0") == "1"  # set to 1 on a 16 GB GPU (Kaggle T4)
@@ -87,8 +86,8 @@ def on_project(project):
     return gr.update(choices=list(TASKS[project]), value=first), *on_task(project, first)
 
 
-with gr.Blocks(title="NEMA-Agro / REVALO-Waste") as demo:
-    gr.Markdown("# NEMA-Agro & REVALO-Waste\nSmall open models for Cameroonian agriculture and waste, trained with Adaption. "
+with gr.Blocks(title="NEMA-Agro") as demo:
+    gr.Markdown("# NEMA-Agro\nA small open model for Cameroonian agriculture and farm markets, trained with Adaption. "
                 "Pick a task, edit the message (French, English or Pidgin), and compare with the base model.")
     with gr.Row():
         project = gr.Dropdown(names, value=names[0], label="Model")

@@ -1,6 +1,16 @@
 #!/usr/bin/env bash
 # Quick check once the server runs. Model name = the adapter name given in --lora-modules.
-curl -s http://localhost:8000/v1/chat/completions \
-  -H "Authorization: Bearer $VLLM_API_KEY" -H "Content-Type: application/json" \
-  -d '{"model": "revalo-waste", "temperature": 0, "max_tokens": 200,
-       "messages": [{"role": "user", "content": "Task: waste_sort. Classify the waste item. Return ONLY a JSON object with keys: category (organic | plastic_rigid | plastic_film | paper_cardboard | glass | metal | ewaste | hazardous | textile | residual), valorisable (true/false), hazardous (true/false), route (what to do with it, in the user'"'"'s language: French for French, English for English or Pidgin).\nQuestion: Je fais quoi avec des piles usagées ?"}]}'
+# The prompt is built exactly as in training (Context block, instruction, input) from demo/tasks_agro.json.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+TASK="${TASK:-agro_listing_extract}"
+python - "$TASK" <<'PY' | curl -s http://localhost:8000/v1/chat/completions \
+  -H "Authorization: Bearer $VLLM_API_KEY" -H "Content-Type: application/json" -d @-
+import json, sys
+t = json.load(open("demo/tasks_agro.json", encoding="utf-8"))[sys.argv[1]]
+prompt = f"{t['instruction']}\n{t['sample_input']}"
+if t["context"].strip():
+    prompt = f"Context:\n{t['context'].strip()}\n\n{prompt}"
+print(json.dumps({"model": "nema-agro", "temperature": 0, "max_tokens": 300,
+                  "messages": [{"role": "user", "content": prompt}]}))
+PY

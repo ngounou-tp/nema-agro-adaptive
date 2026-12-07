@@ -27,7 +27,7 @@ def corrupt(gold_txt, rng):
 def main():
     rng = random.Random(0)
     preds = []
-    for project in ("agro", "waste"):
+    for project in ("agro",):
         path = BUILD / project / "test.jsonl"
         if not path.exists():
             print(f"skip {project}: build it first")

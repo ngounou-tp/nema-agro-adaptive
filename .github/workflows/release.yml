@@ -15,7 +15,7 @@ on:
       project:
         description: "Which model"
         type: choice
-        options: [agro, waste]
+        options: [agro]
         default: agro
       winrate:
         description: "AutoScientist win rate, e.g. 68% (leave empty if the ADAPTION_API_KEY secret is set)"

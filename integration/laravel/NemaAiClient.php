@@ -7,11 +7,11 @@ use Illuminate\Support\Facades\Log;
 use RuntimeException;
 
 /**
- * Calls the NEMA-Agro / REVALO-Waste adapters served by vLLM (OpenAI-compatible API).
+ * Calls the NEMA-Agro adapter served by vLLM (OpenAI-compatible API).
  *
  * Install:
  *  1. Copy this file to app/Services/NemaAi/NemaAiClient.php
- *  2. Copy demo/tasks_agro.json and demo/tasks_waste.json to storage/app/nema_ai/
+ *  2. Copy demo/tasks_agro.json to storage/app/nema_ai/
  *  3. Add to config/services.php:
  *       'nema_ai' => [
  *           'url' => env('NEMA_AI_URL'),          // e.g. https://your-gpu-host:8000/v1
@@ -33,20 +33,15 @@ class NemaAiClient
         'agro_trace_record' => ['lot_id', 'producer', 'group', 'product', 'harvest_date', 'quantity_kg', 'last_treatment', 'last_treatment_date', 'phi_days', 'phi_respected'],
         'agro_symptom_triage' => ['crop', 'problem', 'see_technician', 'advice'],
         'agro_input_safety' => ['decision', 'dose', 'message'],
-        'waste_sort' => ['category', 'valorisable', 'hazardous', 'route'],
-        'waste_pickup_extract' => ['city', 'neighbourhood', 'waste_type', 'bags', 'urgency', 'contact'],
-        'waste_compost_calc' => ['input_kg', 'organic_kg', 'compost_kg', 'value_xaf'],
     ];
 
     private array $tasks = [];
 
     public function __construct()
     {
-        foreach (['agro', 'waste'] as $p) {
-            $path = storage_path("app/nema_ai/tasks_{$p}.json");
-            if (is_file($path)) {
-                $this->tasks += json_decode(file_get_contents($path), true);
-            }
+        $path = storage_path('app/nema_ai/tasks_agro.json');
+        if (is_file($path)) {
+            $this->tasks = json_decode(file_get_contents($path), true);
         }
     }
 
@@ -69,18 +64,13 @@ class NemaAiClient
         return $this->run('nema-agro', 'agro_input_safety', 'Question: ' . $question, $registeredProducts);
     }
 
-    public function wasteSort(string $question): ?array
-    {
-        return $this->run('revalo-waste', 'waste_sort', 'Question: ' . $question, '');
-    }
-
     /**
      * Generic call. $context = null uses the default context saved with the task (e.g. product and unit codes).
      * Returns the decoded JSON, or null if the model failed twice (log + let the user fill the form by hand).
      */
     public function run(string $model, string $task, string $input, ?string $context = null): ?array
     {
-        $t = $this->tasks[$task] ?? throw new RuntimeException("Unknown task {$task}: copy tasks_*.json to storage/app/nema_ai/");
+        $t = $this->tasks[$task] ?? throw new RuntimeException("Unknown task {$task}: copy tasks_agro.json to storage/app/nema_ai/");
         $context = $context ?? ($t['context'] ?? '');
         $prompt = $t['instruction'] . "\n" . $input;
         if (trim($context) !== '') {

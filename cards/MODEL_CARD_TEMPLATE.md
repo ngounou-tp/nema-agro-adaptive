@@ -19,7 +19,7 @@ pipeline_tag: text-generation
 
 ## Results on the held-out benchmark
 
-Benchmark: {{BENCH_NAME}}, {{TEST_N}} test examples frozen **before** any training (never uploaded to Adaption). `test_id` = same distribution as training; `test_ood` = message templates, towns or items never seen in training; `test_real` = real messages collected by hand. Scores use up to {{PER_BUCKET}} examples per task and split (fixed seed, same subset for both models). Same prompts and greedy decoding for both models; the base model is the same weights with the adapter switched off.
+Benchmark: {{BENCH_NAME}}, {{TEST_N}} test examples frozen **before** any training (never uploaded to Adaption). `test_id` = same distribution as training; `test_ood` = message templates or towns never seen in training; `test_real` = real messages collected by hand. Scores use up to {{PER_BUCKET}} examples per task and split (fixed seed, same subset for both models). Same prompts and greedy decoding for both models; the base model is the same weights with the adapter switched off.
 
 {{RESULTS_TABLE}}
 

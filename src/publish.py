@@ -40,7 +40,7 @@ def hf_api():
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("cmd", choices=["hf-dataset", "hf-model-card", "hf-model", "kaggle-model", "kaggle-dataset"])
-    ap.add_argument("--project", choices=["agro", "waste"], required=True)
+    ap.add_argument("--project", choices=["agro"], required=True)
     ap.add_argument("--adapter-dir", default=None)
     a = ap.parse_args()
     cfg = cfg_for(a.project)

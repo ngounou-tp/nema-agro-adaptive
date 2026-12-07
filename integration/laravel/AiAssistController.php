@@ -11,7 +11,6 @@ use Illuminate\Http\Request;
  * Routes (routes/api.php):
  *   Route::middleware(['auth:sanctum', 'throttle:20,1'])->prefix('ai')->group(function () {
  *       Route::post('listing/parse', [AiAssistController::class, 'parseListing']);
- *       Route::post('waste/sort', [AiAssistController::class, 'wasteSort']);
  *   });
  * Flutter and the web app call these routes; they never call the GPU server directly (the key stays on the server).
  */
@@ -30,14 +29,5 @@ class AiAssistController extends Controller
         }
         // The model proposes; the user confirms every field in the form before the offer is published.
         return response()->json(['ok' => true, 'listing' => $listing]);
-    }
-
-    public function wasteSort(Request $request): JsonResponse
-    {
-        $data = $request->validate(['question' => 'required|string|max:500']);
-        $answer = $this->ai->wasteSort($data['question']);
-        return $answer === null
-            ? response()->json(['ok' => false], 422)
-            : response()->json(['ok' => true, 'answer' => $answer]);
     }
 }

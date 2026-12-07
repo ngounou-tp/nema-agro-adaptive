@@ -17,11 +17,10 @@ from __future__ import annotations
 import glob
 import json
 import re
-import tarfile
 import tempfile
-import zipfile
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 
+from automation.checkpoint_archive import extract_checkpoint
 from automation.common import (NAMES, env, fail, gh_output, gh_summary, is_placeholder, load_cfg, project,
                                save_cfg, save_state)
 
@@ -113,24 +112,6 @@ def dataset_lineage(client, dataset_id: str, limit=8):
     return list(reversed(steps))
 
 
-def extract_checkpoint(archive: Path, destination: Path) -> None:
-    """Extract the archive formats returned by Adaption's weights export."""
-    destination.mkdir(parents=True, exist_ok=True)
-    if tarfile.is_tarfile(archive):
-        with tarfile.open(archive, "r:*") as t:
-            t.extractall(destination, filter="data")
-        return
-    if zipfile.is_zipfile(archive):
-        with zipfile.ZipFile(archive) as z:
-            for item in z.infolist():
-                name = item.filename.replace("\\", "/")
-                if name.startswith("/") or re.match(r"^[A-Za-z]:", name) or ".." in PurePosixPath(name).parts:
-                    raise ValueError("archive contains an unsafe path")
-            z.extractall(destination)
-        return
-    raise ValueError("download is not a tar or ZIP archive")
-
-
 def copy_weights_from_adaption(client, run, repo_id: str, api) -> None:
     """Old notebook part B, on the GitHub runner (CPU is enough)."""
     if not (client and run and getattr(run, "download_available", False)):
@@ -153,7 +134,7 @@ def copy_weights_from_adaption(client, run, repo_id: str, api) -> None:
                  f"(content-type: {content_type}). Check that the run's weights export is available.")
         try:
             extract_checkpoint(archive, tmp / "x")
-        except (OSError, tarfile.TarError, zipfile.BadZipFile, ValueError) as e:
+        except (OSError, EOFError, ValueError) as e:  # ArchiveError is a ValueError
             size = archive.stat().st_size
             fail(f"Adaption's weights download for run {run.id} is not a usable checkpoint archive "
                  f"({size} bytes, content-type: {content_type}; {e}). Check the run's weights export or "

@@ -23,8 +23,7 @@ from pathlib import Path
 from src.common import full_prompt, read_jsonl
 
 MAX_NEW = {"agro_coop_ledger": 900, "agro_listing_extract": 260, "agro_trace_record": 260, "agro_unit_price": 160,
-           "agro_symptom_triage": 260, "agro_input_safety": 260, "waste_sort": 200, "waste_pickup_extract": 160,
-           "waste_compost_calc": 120}
+           "agro_symptom_triage": 260, "agro_input_safety": 260}
 
 
 def sample(rows, per_bucket, seed=0):

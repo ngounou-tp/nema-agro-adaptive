@@ -10,11 +10,10 @@ Outputs in data/build/<project>/:
 
 The test set has three parts:
     test_id   a random 15% of every task (same distribution as training)
-    test_ood  whole templates / items / towns held out of training (shows the model generalises)
-    test_real half of the real messages you collected by hand (data/seeds/manual_listings.csv, manual_*.jsonl)
+    test_ood  whole templates / towns held out of training (shows the model generalises)
+    test_real half of the real messages you collected by hand (data/seeds/manual_listings.csv, manual_agro.jsonl)
 
 Run:  python -m src.build_dataset --project agro
-      python -m src.build_dataset --project waste
 """
 from __future__ import annotations
 
@@ -35,13 +34,6 @@ PROJECTS = {
         "ood_towns": {"Kumbo", "Batouri", "Kousséri", "Akonolinga"},
         "cap_per_task": 1200,
     },
-    "waste": {
-        "inputs": ["gen_waste.jsonl"],
-        "manual": ROOT / "data" / "seeds" / "manual_waste.jsonl",
-        "ood_items": {"glass jar", "broken charger", "cocoa pod husks", "fluorescent bulb", "old newspapers"},
-        "ood_neighbourhoods": {"Logbaba", "Ekounou", "Great Soppo"},
-        "cap_per_task": 1000,
-    },
 }
 
 
@@ -54,16 +46,9 @@ def is_ood(ex, cfg) -> bool:
     if ex["template_id"] in cfg.get("ood_templates", set()):
         return True
     gold = ex.get("meta", {}).get("gold") or {}
-    if isinstance(gold, dict):
-        if gold.get("location") in cfg.get("ood_towns", set()):
-            return True
-        if gold.get("neighbourhood") in cfg.get("ood_neighbourhoods", set()):
-            return True
-    if ex.get("meta", {}).get("town") in cfg.get("ood_towns", set()):
+    if isinstance(gold, dict) and gold.get("location") in cfg.get("ood_towns", set()):
         return True
-    if ex.get("meta", {}).get("item") in cfg.get("ood_items", set()):
-        return True
-    return False
+    return ex.get("meta", {}).get("town") in cfg.get("ood_towns", set())
 
 
 def load_manual_listings(path):
