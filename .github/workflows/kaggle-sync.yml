@@ -7,7 +7,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: pip install kaggle
+      - run: pip install kaggle six  # kaggle imports six without declaring it
       - run: python kaggle_sync.py
         env:
           KAGGLE_USERNAME: ${{ secrets.KAGGLE_USERNAME }}
