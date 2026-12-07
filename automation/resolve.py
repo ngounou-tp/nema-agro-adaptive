@@ -19,7 +19,8 @@ import json
 import re
 import tarfile
 import tempfile
-from pathlib import Path
+import zipfile
+from pathlib import Path, PurePosixPath
 
 from automation.common import (NAMES, env, fail, gh_output, gh_summary, is_placeholder, load_cfg, project,
                                save_cfg, save_state)
@@ -112,6 +113,24 @@ def dataset_lineage(client, dataset_id: str, limit=8):
     return list(reversed(steps))
 
 
+def extract_checkpoint(archive: Path, destination: Path) -> None:
+    """Extract the archive formats returned by Adaption's weights export."""
+    destination.mkdir(parents=True, exist_ok=True)
+    if tarfile.is_tarfile(archive):
+        with tarfile.open(archive, "r:*") as t:
+            t.extractall(destination, filter="data")
+        return
+    if zipfile.is_zipfile(archive):
+        with zipfile.ZipFile(archive) as z:
+            for item in z.infolist():
+                name = item.filename.replace("\\", "/")
+                if name.startswith("/") or re.match(r"^[A-Za-z]:", name) or ".." in PurePosixPath(name).parts:
+                    raise ValueError("archive contains an unsafe path")
+            z.extractall(destination)
+        return
+    raise ValueError("download is not a tar or ZIP archive")
+
+
 def copy_weights_from_adaption(client, run, repo_id: str, api) -> None:
     """Old notebook part B, on the GitHub runner (CPU is enough)."""
     if not (client and run and getattr(run, "download_available", False)):
@@ -120,19 +139,32 @@ def copy_weights_from_adaption(client, run, repo_id: str, api) -> None:
              "so the workflow copies the weights from your finished AutoScientist run, or upload them yourself "
              "(Adaption app -> your model -> Weights export, then huggingface.co -> New model -> Upload files) "
              f"under the name `{repo_id}`. Then run the workflow again.")
-    tmp = Path(tempfile.mkdtemp())
     print("downloading the best checkpoint from Adaption ...")
-    with client.autoscientist.with_streaming_response.download(run.id) as resp:
-        resp.stream_to_file(tmp / "best.tgz")
-    with tarfile.open(tmp / "best.tgz") as t:
-        t.extractall(tmp / "x", filter="data")
-    cfgs = glob.glob(str(tmp / "x" / "**" / "adapter_config.json"), recursive=True)
-    if not cfgs:
-        fail("The Adaption download has no adapter_config.json (full-weights run?). Upload the adapter to Hugging Face by hand.")
-    api.create_repo(repo_id, repo_type="model", exist_ok=True)
-    api.upload_folder(folder_path=str(Path(cfgs[0]).parent), repo_id=repo_id,
-                      commit_message=f"LoRA adapter from Adaption AutoScientist run {run.id}")
-    print("adapter uploaded to", repo_id)
+    with tempfile.TemporaryDirectory() as work_dir:
+        tmp = Path(work_dir)
+        archive = tmp / "best-checkpoint"
+        with client.autoscientist.with_streaming_response.download(run.id) as resp:
+            status = getattr(resp, "status_code", None)
+            headers = getattr(resp, "headers", {})
+            content_type = headers.get("content-type", "unknown")
+            resp.stream_to_file(archive)
+        if status is not None and status >= 400:
+            fail(f"Adaption returned HTTP {status} while downloading run {run.id} "
+                 f"(content-type: {content_type}). Check that the run's weights export is available.")
+        try:
+            extract_checkpoint(archive, tmp / "x")
+        except (OSError, tarfile.TarError, zipfile.BadZipFile, ValueError) as e:
+            size = archive.stat().st_size
+            fail(f"Adaption's weights download for run {run.id} is not a usable checkpoint archive "
+                 f"({size} bytes, content-type: {content_type}; {e}). Check the run's weights export or "
+                 "download it from the Adaption app and upload the adapter manually.")
+        cfgs = glob.glob(str(tmp / "x" / "**" / "adapter_config.json"), recursive=True)
+        if not cfgs:
+            fail("The Adaption download has no adapter_config.json (full-weights run?). Upload the adapter to Hugging Face by hand.")
+        api.create_repo(repo_id, repo_type="model", exist_ok=True)
+        api.upload_folder(folder_path=str(Path(cfgs[0]).parent), repo_id=repo_id,
+                          commit_message=f"LoRA adapter from Adaption AutoScientist run {run.id}")
+        print("adapter uploaded to", repo_id)
 
 
 # --------------------------------------------------------------------------------------- base model
