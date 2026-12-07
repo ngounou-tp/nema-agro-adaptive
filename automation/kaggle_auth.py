@@ -74,6 +74,19 @@ def _status(error: Exception):
     return getattr(getattr(error, "response", None), "status_code", None)
 
 
+def http_details(error: Exception) -> tuple:
+    """(HTTP status, Kaggle's explanation) from a requests HTTPError; requests' own message drops the body."""
+    response = getattr(error, "response", None)
+    text = str(getattr(response, "text", "") or "").strip()
+    try:
+        body = json.loads(text)
+        if isinstance(body, dict):
+            text = str(body.get("message") or body.get("error") or text)
+    except ValueError:
+        pass
+    return _status(error), text[:1000]
+
+
 def verify(api, environ: MutableMapping[str, str]) -> list[str]:
     """One cheap authenticated call. 401/403 -> UnauthorizedError with the fix; anything else propagates.
     With an API token, the token decides the account: KAGGLE_USERNAME is set (or corrected) to it. Returns notes."""

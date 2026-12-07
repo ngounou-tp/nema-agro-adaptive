@@ -154,6 +154,25 @@ def api():
     return kaggle_api()
 
 
+PHONE_FIX = ("Phone verification: Kaggle allows GPU and Internet in notebooks only on phone-verified accounts. "
+             "kaggle.com -> Settings -> Phone verification, then run the workflow again.")
+
+
+def push_refused_message(kernel_id: str, account: str, status, said: str) -> str:
+    """What to tell the user when Kaggle refuses to save the benchmark notebook."""
+    owner = kernel_id.split("/", 1)[0]
+    fixes = [PHONE_FIX,
+             f"Owner: the notebook `{kernel_id}` must belong to the account of the credentials (`{account}`).",
+             "Token rights: create a new token at kaggle.com -> Settings -> API -> Create New Token and store it in the "
+             "`KAGGLE_API_TOKEN` secret."]
+    if account and owner.lower() != account.lower():
+        fixes.insert(0, f"The notebook id belongs to '{owner}', but the credentials are for '{account}'. Run the "
+                        "workflow again from the start (stage = all) so automation.resolve rewrites the id.")
+    lines = "\n".join(f"- {f}" for f in fixes)
+    return (f"Kaggle refused to save the notebook `{kernel_id}` (HTTP {status}). "
+            f"Kaggle says: {said or '(no explanation in the response)'}\n\n**Fix:** {fixes[0]}\n\nAll usual causes:\n{lines}")
+
+
 def push():
     st = load_state()
     sha = env("GITHUB_SHA") or os.popen("git rev-parse HEAD").read().strip()
@@ -165,12 +184,21 @@ def push():
         "kernel_type": "notebook", "is_private": False, "enable_gpu": True, "enable_tpu": False,
         "enable_internet": True, "machine_shape": "NvidiaTeslaT4", "dataset_sources": [], "competition_sources": [],
         "kernel_sources": [], "model_sources": [], "keywords": []}, indent=2))
-    r = api().kernels_push(str(folder), None, "NvidiaTeslaT4")
+    a = api()
+    try:
+        r = a.kernels_push(str(folder), None, "NvidiaTeslaT4")
+    except Exception as e:
+        from automation.kaggle_auth import http_details
+        status, said = http_details(e)
+        if status is None:
+            raise
+        print(f"Kaggle response body: {said}")
+        fail(push_refused_message(st["kernel_id"], str(a.config_values.get("username", "")), status, said))
     err = getattr(r, "error", None)
     if err:
         hint = ""
         if "phone" in err.lower() or "verif" in err.lower():
-            hint = "\n\nKaggle needs a phone-verified account for GPU + Internet: kaggle.com -> Settings -> Phone verification."
+            hint = "\n\n" + PHONE_FIX
         fail(f"Kaggle refused the notebook: {err}{hint}")
     gh_summary(f"### Benchmark started on Kaggle\n\nPublic notebook: {st['notebook_url']} (version {getattr(r, 'version_number', '?')}). "
                f"GPU budget {budget} minutes.")
