@@ -69,7 +69,7 @@ LoRA configuration (from `adapter_config.json`): r = {{LORA_R}}, alpha = {{LORA_
 ```bash
 git clone {{GITHUB_REPO}} && cd {{GITHUB_DIR}}
 pip install -r requirements.txt
-python -m src.eval.run_eval --test data/build/{{PROJECT}}/test.jsonl --adapter {{HF_MODEL}} --out results/{{PROJECT}} --per-bucket {{PER_BUCKET}} --fewshot 3
+python -m src.eval.run_eval --test data/build/{{PROJECT}}/test.jsonl --adapter {{HF_MODEL}} --base {{BASE_MODEL}} --out results/{{PROJECT}} --per-bucket {{PER_BUCKET}} --fewshot 3
 python -m src.eval.score --pred results/{{PROJECT}}_base.jsonl results/{{PROJECT}}_base3shot.jsonl results/{{PROJECT}}_adapted.jsonl --out results/{{PROJECT}}
 ```
 A free Kaggle T4 GPU runs it in about {{EVAL_TIME}}. Notebook: {{KAGGLE_NOTEBOOK}}.

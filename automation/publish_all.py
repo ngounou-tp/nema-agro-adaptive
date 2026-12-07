@@ -1,0 +1,183 @@
+"""Step 5 of the automated release: the four public pages (old Step 12, items 6-8).
+
+Hugging Face: dataset repo (created public) + model card/prompts/results added to the adapter repo (public).
+Kaggle: dataset and model created or updated PUBLIC, with title, subtitle, description (= the card), licence and
+keywords already set, so there is nothing to finish in the browser. The same release/ folder goes to both sites.
+Writes results/<p>_links.json and checks each page answers without being logged in.
+
+Run: PROJECT=agro python -m automation.publish_all
+"""
+from __future__ import annotations
+
+import json
+import shutil
+import tempfile
+import time
+import urllib.request
+from pathlib import Path
+
+from automation.common import NAMES, ROOT, env, fail, gh_summary, load_cfg, load_state, project
+
+KAGGLE_MODEL_LICENCE = {"apache-2.0": "Apache 2.0", "mit": "MIT"}
+
+
+def body(card: str) -> str:
+    """Card without its YAML header (Kaggle descriptions are plain Markdown)."""
+    if card.startswith("---"):
+        card = card.split("---", 2)[2]
+    return card.strip()
+
+
+def fit(text: str, lo: int, hi: int) -> str:
+    text = " ".join(text.split())
+    if len(text) > hi:
+        text = text[: hi - 1].rsplit(" ", 1)[0] + "…"
+    return text if len(text) >= lo else (text + " - Adaptive Intelligence Challenge")[:hi]
+
+
+def publish_hf(p, cfg, rel, token):
+    from huggingface_hub import HfApi
+    api = HfApi(token=token)
+    api.create_repo(cfg["hf_dataset_repo"], repo_type="dataset", exist_ok=True, private=False)
+    api.upload_folder(folder_path=str(rel / "dataset"), repo_id=cfg["hf_dataset_repo"], repo_type="dataset",
+                      commit_message="Release: dataset + card")
+    api.update_repo_settings(cfg["hf_dataset_repo"], repo_type="dataset", private=False)
+    api.upload_folder(folder_path=str(rel / "model"), repo_id=cfg["hf_model_repo"],
+                      commit_message="Release: model card, prompts, benchmark results")
+    api.update_repo_settings(cfg["hf_model_repo"], private=False)
+    return (f"https://huggingface.co/{cfg['hf_model_repo']}", f"https://huggingface.co/datasets/{cfg['hf_dataset_repo']}")
+
+
+def kaggle_api():
+    from kaggle.api.kaggle_api_extended import KaggleApi
+    a = KaggleApi()
+    a.authenticate()
+    return a
+
+
+def exists(get) -> bool:
+    try:
+        get()
+        return True
+    except Exception:
+        return False
+
+
+def check_resp(r, what):
+    err = getattr(r, "error", None) or (r.get("error") if isinstance(r, dict) else None)
+    if err:
+        raise RuntimeError(f"{what}: {err}")
+
+
+def publish_kaggle_dataset(a, p, cfg, rel):
+    handle = cfg["kaggle_dataset_handle"]
+    names = NAMES[p]
+    folder = Path(tempfile.mkdtemp())
+    for f in (rel / "dataset").iterdir():
+        shutil.copy(f, folder / f.name)
+    card = (rel / "dataset" / "README.md").read_text(encoding="utf-8")
+    meta = {"id": handle, "title": fit(f"{names['title']} dataset (fr / en / Pidgin)", 6, 50),
+            "subtitle": fit(cfg["one_line"], 20, 80), "description": body(card), "isPrivate": False,
+            "licenses": [{"name": cfg.get("data_license_kaggle", "CC-BY-4.0")}],
+            "keywords": ["agriculture", "africa", "nlp", "text generation"] if p == "agro" else ["africa", "nlp", "environment"]}
+    found = exists(lambda: a.dataset_status(handle))
+    for lic in (meta["licenses"][0]["name"], "other"):  # "other" if Kaggle refuses the exact licence name
+        meta["licenses"] = [{"name": lic}]
+        (folder / "dataset-metadata.json").write_text(json.dumps(meta, indent=2, ensure_ascii=False))
+        try:
+            if found:
+                check_resp(a.dataset_create_version(str(folder), "Adaptive Intelligence Challenge release", quiet=True), "dataset version")
+            else:
+                check_resp(a.dataset_create_new(str(folder), public=True, quiet=True), "dataset create")
+            break
+        except Exception as e:
+            if lic == "other":
+                raise
+            print(f"Kaggle refused licence {lic!r} ({e}); retrying as 'other' (licence stated in the description)")
+    # title/subtitle/description/visibility also on updates (create_version does not touch them)
+    for _ in range(10):
+        try:
+            a.dataset_metadata_update(handle, str(folder))
+            break
+        except Exception as e:  # the dataset is still being processed right after creation
+            print("waiting for Kaggle to process the dataset:", e)
+            time.sleep(30)
+    return f"https://www.kaggle.com/datasets/{handle}"
+
+
+def publish_kaggle_model(a, p, cfg, rel, token):
+    owner, slug, framework, instance = cfg["kaggle_model_handle"].split("/")
+    names = NAMES[p]
+    card = (rel / "model" / "README.md").read_text(encoding="utf-8")
+    mfolder = Path(tempfile.mkdtemp())
+    (mfolder / "model-metadata.json").write_text(json.dumps({
+        "ownerSlug": owner, "slug": slug, "title": f"{names['title']} LoRA", "subtitle": fit(cfg["one_line"], 20, 80),
+        "isPrivate": False, "description": body(card)}, indent=2, ensure_ascii=False))
+    if exists(lambda: a.model_get(f"{owner}/{slug}")):
+        check_resp(a.model_update(str(mfolder)), "model update")
+    else:
+        check_resp(a.model_create_new(str(mfolder)), "model create")
+
+    from huggingface_hub import snapshot_download
+    ifolder = Path(tempfile.mkdtemp())
+    snapshot_download(cfg["hf_model_repo"], local_dir=ifolder, token=token)
+    shutil.rmtree(ifolder / ".cache", ignore_errors=True)
+    for f in (rel / "model").iterdir():
+        shutil.copy(f, ifolder / f.name)
+    usage = card.split("## How to use", 1)[1].split("\n## ", 1)[0].strip() if "## How to use" in card else ""
+    (ifolder / "model-instance-metadata.json").write_text(json.dumps({
+        "ownerSlug": owner, "modelSlug": slug, "instanceSlug": instance, "framework": framework,
+        "overview": f"LoRA adapter for {cfg['base_model']}. {cfg['one_line']}", "usage": usage,
+        "licenseName": KAGGLE_MODEL_LICENCE.get(cfg["license"], "Apache 2.0"), "fineTunable": True,
+        "trainingData": [f"https://www.kaggle.com/datasets/{cfg['kaggle_dataset_handle']}"],
+        "modelInstanceType": "ExternalVariant", "externalBaseModelUrl": f"https://huggingface.co/{cfg['base_model']}"},
+        indent=2, ensure_ascii=False))
+    if exists(lambda: a.model_instance_get(cfg["kaggle_model_handle"])):
+        check_resp(a.model_instance_version_create(cfg["kaggle_model_handle"], str(ifolder),
+                                                   "Adaptive Intelligence Challenge release", quiet=True, dir_mode="zip"),
+                   "model version")
+    else:
+        check_resp(a.model_instance_create(str(ifolder), quiet=True, dir_mode="zip"), "model instance create")
+    return f"https://www.kaggle.com/models/{owner}/{slug}"
+
+
+def visible(url: str) -> bool:
+    """True when the page answers to a logged-out visitor (what a judge sees)."""
+    for _ in range(6):
+        try:
+            with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"}), timeout=30) as r:
+                if r.status == 200:
+                    return True
+        except Exception:
+            pass
+        time.sleep(20)
+    return False
+
+
+def main():
+    p = project()
+    cfg, st = load_cfg(p), load_state()
+    rel = ROOT / "release" / p
+    token = env("HF_TOKEN")
+    check = json.loads((ROOT / "results" / f"{p}_cards_check.json").read_text())
+    if check["todos"] or check["bad"] or check["leftover"]:
+        fail("The cards are not complete; see the previous step. Nothing was published.")
+    review = json.loads((ROOT / "results" / f"{p}_review.json").read_text())
+    if not review["gate_passed"] and env("FORCE_PUBLISH") != "true":
+        fail("The automatic benchmark checks did not pass (see reports/" + p + "_review.md), so nothing was published. "
+             "If you have read the review and still want to publish, run again with **force_publish** ticked.")
+
+    hf_model, hf_data = publish_hf(p, cfg, rel, token)
+    a = kaggle_api()
+    kg_data = publish_kaggle_dataset(a, p, cfg, rel)
+    kg_model = publish_kaggle_model(a, p, cfg, rel, token)
+    links = {"hf_model": hf_model, "hf_dataset": hf_data, "kaggle_model": kg_model, "kaggle_dataset": kg_data,
+             "kaggle_notebook": st.get("notebook_url", cfg.get("kaggle_notebook_url")), "github": cfg["github_repo"]}
+    (ROOT / "results" / f"{p}_links.json").write_text(json.dumps(links, indent=2))
+    rows = [f"| {k} | {u} | {'✅' if visible(u) else '⏳ not visible logged-out yet (Kaggle can take a few minutes to process)'} |"
+            for k, u in links.items()]
+    gh_summary("### Published\n\n| Page | Link | Public check |\n|---|---|---|\n" + "\n".join(rows))
+
+
+if __name__ == "__main__":
+    main()

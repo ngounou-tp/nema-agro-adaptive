@@ -1,0 +1,264 @@
+"""Step 1 of the automated release: work out every setting you used to type by hand.
+
+- Hugging Face user        <- from HF_TOKEN (whoami)
+- Kaggle user              <- KAGGLE_USERNAME secret
+- AutoScientist facts      <- Adaption API (latest succeeded run, or ADAPTION_RUN_ID): base model, win rate,
+                              iterations, LoRA settings, training dataset id
+- Adapter on Hugging Face  <- copied from Adaption if it is not there yet (old notebook part B), then made public
+                              so the Kaggle GPU notebook can load it without any secret
+- Base model id            <- input > config > AutoScientist > adapter_config.json, checked on the Hub
+- Dataset licence          <- strictest licence among configs/project_<p>.json "sources"
+Writes configs/project_<p>.json (only fields that are placeholders or derived) and results/release_state.json.
+
+Run: PROJECT=agro python -m automation.resolve
+"""
+from __future__ import annotations
+
+import glob
+import json
+import re
+import tarfile
+import tempfile
+from pathlib import Path
+
+from automation.common import (NAMES, env, fail, gh_output, gh_summary, is_placeholder, load_cfg, project,
+                               save_cfg, save_state)
+
+# --------------------------------------------------------------------------------------- licences
+# rank: higher = stricter. A dataset built from several sources takes the strictest one.
+LICENCE_RULES = [  # (regex on the lower-cased licence text, rank, HF id, Kaggle name)
+    (r"\bnd\b|no ?deriv", 9, None, None),  # NoDerivatives: you may not publish derived data at all
+    (r"nc.?sa|non.?commercial.?share", 5, "cc-by-nc-sa-4.0", "CC-BY-NC-SA-4.0"),
+    (r"\bnc\b|non.?commercial", 4, "cc-by-nc-4.0", "CC-BY-NC-4.0"),
+    (r"by.?sa|share.?alike|odbl", 3, "cc-by-sa-4.0", "CC-BY-SA-4.0"),
+    (r"cc.?by|attribution|odc.?by|apache|mit|bsd|open government|etalab|licence ouverte|open licen", 1,
+     "cc-by-4.0", "CC-BY-4.0"),
+    (r"cc0|public domain|domaine public|own work|this repo|pddl", 0, "cc-by-4.0", "CC-BY-4.0"),
+]
+
+
+def licence_rank(text: str):
+    t = (text or "").lower()
+    for rx, rank, hf, kg in LICENCE_RULES:
+        if re.search(rx, t):
+            return rank, hf, kg
+    return None
+
+
+def dataset_licence(sources):
+    """Returns (hf_id, kaggle_name, problems)."""
+    worst, problems = (0, "cc-by-4.0", "CC-BY-4.0"), []
+    for row in sources:
+        name, lic = row[0], row[2] if len(row) > 2 else ""
+        if is_placeholder(lic) or is_placeholder(name):
+            continue  # reported by check_release as a TODO
+        r = licence_rank(lic)
+        if r is None:
+            problems.append(f"licence not recognised for '{name}': '{lic}' (write e.g. CC BY 4.0, CC BY-SA 4.0, CC0, Apache 2.0)")
+        elif r[0] == 9:
+            problems.append(f"'{name}' is NoDerivatives ({lic}): its content cannot be republished in a dataset; remove it")
+        elif r[0] > worst[0]:
+            worst = r
+    return worst[1], worst[2], problems
+
+
+# --------------------------------------------------------------------------------------- Adaption
+def adaption_client():
+    if not env("ADAPTION_API_KEY"):
+        return None
+    try:
+        from adaption import Adaption
+        return Adaption()
+    except Exception as e:  # never block the release on this optional source
+        print("Adaption client unavailable:", e)
+        return None
+
+
+def find_run(client, run_id: str):
+    if not client:
+        return None
+    try:
+        if run_id:
+            return client.autoscientist.get(run_id)
+        runs = [r for r in client.autoscientist.list(limit=50) if r.status == "succeeded"]
+        runs.sort(key=lambda r: r.completed_at or r.created_at, reverse=True)
+        if runs:
+            print(f"using the latest succeeded AutoScientist run: {runs[0].id} ({runs[0].model})")
+        return runs[0] if runs else None
+    except Exception as e:
+        print("could not read AutoScientist runs:", e)
+        return None
+
+
+def dataset_lineage(client, dataset_id: str, limit=8):
+    """Facts from the Adaption API: how the training dataset was made (uploaded -> adapted -> ...)."""
+    steps = []
+    seen = set()
+    while client and dataset_id and dataset_id not in seen and len(steps) < limit:
+        seen.add(dataset_id)
+        try:
+            d = client.datasets.get(dataset_id)
+        except Exception as e:
+            print("could not read dataset", dataset_id, e)
+            break
+        ev = d.evaluation_summary
+        quality = ""
+        if ev and (ev.grade_before or ev.grade_after):
+            quality = f", quality {ev.grade_before or '?'} -> {ev.grade_after or '?'}"
+            if ev.improvement_percent is not None:
+                quality += f" ({ev.improvement_percent:+.0f}%)"
+        steps.append(f"{d.kind or 'dataset'} '{d.name or d.dataset_id}' ({d.row_count or '?'} rows{quality})")
+        dataset_id = d.source_dataset_id
+    return list(reversed(steps))
+
+
+def copy_weights_from_adaption(client, run, repo_id: str, api) -> None:
+    """Old notebook part B, on the GitHub runner (CPU is enough)."""
+    if not (client and run and getattr(run, "download_available", False)):
+        fail(f"The adapter `{repo_id}` is not on Hugging Face yet, and it cannot be copied automatically.\n\n"
+             "Either add the `ADAPTION_API_KEY` secret (GitHub repo -> Settings -> Secrets and variables -> Actions) "
+             "so the workflow copies the weights from your finished AutoScientist run, or upload them yourself "
+             "(Adaption app -> your model -> Weights export, then huggingface.co -> New model -> Upload files) "
+             f"under the name `{repo_id}`. Then run the workflow again.")
+    tmp = Path(tempfile.mkdtemp())
+    print("downloading the best checkpoint from Adaption ...")
+    with client.autoscientist.with_streaming_response.download(run.id) as resp:
+        resp.stream_to_file(tmp / "best.tgz")
+    with tarfile.open(tmp / "best.tgz") as t:
+        t.extractall(tmp / "x", filter="data")
+    cfgs = glob.glob(str(tmp / "x" / "**" / "adapter_config.json"), recursive=True)
+    if not cfgs:
+        fail("The Adaption download has no adapter_config.json (full-weights run?). Upload the adapter to Hugging Face by hand.")
+    api.create_repo(repo_id, repo_type="model", exist_ok=True)
+    api.upload_folder(folder_path=str(Path(cfgs[0]).parent), repo_id=repo_id,
+                      commit_message=f"LoRA adapter from Adaption AutoScientist run {run.id}")
+    print("adapter uploaded to", repo_id)
+
+
+# --------------------------------------------------------------------------------------- base model
+def resolve_base(api, candidates):
+    """First candidate that exists on the Hub. Adaption sometimes records an internal id (togethercomputer/...):
+    then the same model name is tried under its official organisation."""
+    tried = []
+    for c in candidates:
+        if not c or is_placeholder(c):
+            continue
+        c = c.strip().split()[0]
+        options = [c]
+        name = c.split("/")[-1]
+        if not c.startswith(("Qwen/", "google/", "meta-llama/", "mistralai/", "microsoft/")):
+            fam = name.lower()
+            org = ("Qwen" if fam.startswith("qwen") else "google" if fam.startswith("gemma") else
+                   "meta-llama" if fam.startswith(("llama", "meta-llama")) else "mistralai" if fam.startswith(("mistral", "ministral")) else
+                   "microsoft" if fam.startswith("phi") else None)
+            if org:
+                options.append(f"{org}/{name}")
+        for o in options:
+            tried.append(o)
+            try:
+                api.model_info(o)
+                return o
+            except Exception:
+                continue
+    fail("Could not find the base model on Hugging Face (tried: " + ", ".join(tried or ["nothing"]) + ").\n\n"
+         "Run the workflow again and type the official id in the **base_model** box, e.g. `Qwen/Qwen3.5-9B` "
+         "(the model you chose in AutoScientist).")
+
+
+def main():
+    p = project()
+    cfg = load_cfg(p)
+    names = NAMES[p]
+    token = env("HF_TOKEN")
+    if not token:
+        fail("The `HF_TOKEN` secret is missing. huggingface.co -> Settings -> Access Tokens -> New token (type **Write**), "
+             "then GitHub repo -> Settings -> Secrets and variables -> Actions -> New repository secret `HF_TOKEN`.")
+    kaggle_user = env("KAGGLE_USERNAME")
+    if not kaggle_user or not (env("KAGGLE_KEY") or env("KAGGLE_API_TOKEN")):
+        fail("The `KAGGLE_USERNAME` / `KAGGLE_KEY` secrets are missing (kaggle.com -> Settings -> API -> Create New Token; "
+             "copy `username` and `key` from kaggle.json into two GitHub secrets).")
+
+    from huggingface_hub import HfApi, hf_hub_download
+    api = HfApi(token=token)
+    hf_user = api.whoami()["name"]
+
+    client = adaption_client()
+    run = find_run(client, env("ADAPTION_RUN_ID"))
+
+    # repos: keep a name you set yourself in the config, otherwise use the standard names
+    adapter = cfg.get("hf_model_repo", "")
+    adapter = f"{hf_user}/{names['slug']}-lora" if is_placeholder(adapter) else adapter
+    if not api.repo_exists(adapter):
+        copy_weights_from_adaption(client, run, adapter, api)
+    api.update_repo_settings(adapter, private=False)  # the GPU notebook loads it without a token; it is published anyway
+
+    adapter_cfg = {}
+    try:
+        adapter_cfg = json.loads(Path(hf_hub_download(adapter, "adapter_config.json", token=token)).read_text())
+    except Exception as e:
+        fail(f"`{adapter}` has no adapter_config.json ({e}). It must contain the LoRA adapter files from Adaption's export.")
+
+    base = resolve_base(api, [env("BASE_MODEL"), cfg.get("base_model"), getattr(run, "model", None),
+                              adapter_cfg.get("base_model_name_or_path")])
+
+    winrate = env("WINRATE") or ("" if is_placeholder(cfg.get("autoscientist_winrate")) else cfg["autoscientist_winrate"])
+    if not winrate and run is not None and run.best_win_rate is not None:
+        w = run.best_win_rate * 100 if run.best_win_rate <= 1 else run.best_win_rate
+        winrate = f"{w:.0f}%"
+
+    hf_lic, kaggle_lic, lic_problems = dataset_licence(cfg.get("sources", []))
+    kernel_slug = f"{names['slug']}-eval"
+    cfg.update({
+        "hf_user": hf_user, "kaggle_user": kaggle_user, "base_model": base, "hf_model_repo": adapter,
+        "hf_dataset_repo": cfg["hf_dataset_repo"] if not is_placeholder(cfg.get("hf_dataset_repo")) else f"{hf_user}/{names['slug']}-dataset",
+        "kaggle_model_handle": f"{kaggle_user}/{names['slug']}/transformers/lora-v1",
+        "kaggle_dataset_handle": f"{kaggle_user}/{names['slug']}-dataset",
+        "kaggle_notebook_url": f"https://www.kaggle.com/code/{kaggle_user}/{kernel_slug}",
+        "github_repo": f"https://github.com/{env('GITHUB_REPOSITORY', 'ngounou-tp/nema-agro-adaptive')}",
+        "data_license": hf_lic,
+        "data_license_kaggle": kaggle_lic,
+    })
+    if winrate:
+        cfg["autoscientist_winrate"] = winrate
+
+    # AutoScientist row of the training table: facts from the API when you have not written it yourself
+    if run is not None:
+        hp = run.best_hyperparams
+        bits = [f"base `{base}`", f"{run.iterations_completed:g} of {run.max_iterations:g} training iterations"]
+        if run.best_win_rate is not None:
+            bits.append(f"best checkpoint won {winrate} of head-to-head comparisons against the base")
+        if hp:
+            hpb = [f"{k}={getattr(hp, k)}" for k in ("training_type", "lora_r", "lora_alpha", "learning_rate", "n_epochs")
+                   if getattr(hp, k, None) is not None]
+            bits.append("best hyperparameters: " + ", ".join(hpb))
+        auto_row = "; ".join(bits) + f" (run {run.id})"
+        steps = cfg.get("training_steps", [])
+        for row in steps:
+            if row[0].lower().startswith("autoscientist") and is_placeholder(row[2]):
+                row[2] = auto_row
+        lineage = dataset_lineage(client, run.dataset_id)
+        if lineage and not any(r[0] == "Adaptive Data log" for r in steps):
+            steps.insert(-1 if steps else 0, ["Adaptive Data log", "Adaptive Data (from the Adaption API)", " -> ".join(lineage)])
+        cfg["training_steps"] = steps
+
+    save_cfg(p, cfg)
+    state = {"project": p, "hf_user": hf_user, "kaggle_user": kaggle_user, "adapter": adapter, "base": base,
+             "kernel_id": f"{kaggle_user}/{kernel_slug}", "kernel_title": f"{names['title']} eval",
+             "notebook_url": cfg["kaggle_notebook_url"], "adaption_run_id": getattr(run, "id", ""),
+             "adaption_dataset_id": getattr(run, "dataset_id", "") or "", "winrate": winrate,
+             "licence_problems": lic_problems}
+    save_state(state)
+    gh_output(kernel_id=state["kernel_id"], adapter=adapter, base=base, hf_user=hf_user)
+    gh_summary("### Settings resolved automatically\n\n"
+               f"| | |\n|---|---|\n| Hugging Face user | `{hf_user}` |\n| Kaggle user | `{kaggle_user}` |\n"
+               f"| Adapter (now public) | [{adapter}](https://huggingface.co/{adapter}) |\n| Base model | `{base}` |\n"
+               f"| AutoScientist run | `{state['adaption_run_id'] or 'not read (no ADAPTION_API_KEY)'}` |\n"
+               f"| AutoScientist win rate | {winrate or '**missing**: type it in the workflow form, or add ADAPTION_API_KEY'} |\n"
+               f"| Dataset licence | `{hf_lic}` (strictest of your sources) |\n"
+               f"| Kaggle notebook | {cfg['kaggle_notebook_url']} |")
+    for prob in lic_problems:
+        print("::warning::" + prob)
+
+
+if __name__ == "__main__":
+    main()

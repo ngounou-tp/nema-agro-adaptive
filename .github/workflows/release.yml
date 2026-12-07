@@ -1,0 +1,162 @@
+# One button for Steps 11-14 of the playbook: benchmark on a free Kaggle GPU, cards, the four public pages,
+# the live demo, and the submission material. github.com -> Actions -> "Release" -> Run workflow.
+# Secrets (Settings -> Secrets and variables -> Actions): HF_TOKEN (write), KAGGLE_USERNAME, KAGGLE_KEY,
+# ADAPTION_API_KEY (optional but recommended: fills base model, win rate and training facts for you).
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      stage:
+        description: "all = benchmark + publish + demo | publish = reuse the finished Kaggle benchmark | demo = only Space, video, posts"
+        type: choice
+        options: [all, publish, demo]
+        default: all
+      project:
+        description: "Which model"
+        type: choice
+        options: [agro, waste]
+        default: agro
+      winrate:
+        description: "AutoScientist win rate, e.g. 68% (leave empty if the ADAPTION_API_KEY secret is set)"
+        required: false
+        default: ""
+      base_model:
+        description: "Official base model id, e.g. Qwen/Qwen3.5-9B (leave empty: read from Adaption or the adapter)"
+        required: false
+        default: ""
+      gpu_budget_min:
+        description: "Kaggle GPU minutes this run may use (180 normal, 90 if your weekly quota is short)"
+        required: false
+        default: "180"
+      force_publish:
+        description: "Publish even if the automatic benchmark checks fail (read reports/<project>_review.md first)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ inputs.project }}
+  cancel-in-progress: false
+
+env:
+  PROJECT: ${{ inputs.project }}
+  HF_TOKEN: ${{ secrets.HF_TOKEN }}
+  KAGGLE_USERNAME: ${{ secrets.KAGGLE_USERNAME }}
+  KAGGLE_KEY: ${{ secrets.KAGGLE_KEY }}
+  KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
+  ADAPTION_API_KEY: ${{ secrets.ADAPTION_API_KEY }}
+  WINRATE: ${{ inputs.winrate }}
+  BASE_MODEL: ${{ inputs.base_model }}
+  GPU_BUDGET_MIN: ${{ inputs.gpu_budget_min }}
+  FORCE_PUBLISH: ${{ inputs.force_publish }}
+  PYTHONUNBUFFERED: "1"
+
+jobs:
+  benchmark:
+    name: Benchmark on Kaggle GPU (Step 11)
+    if: inputs.stage == 'all'
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install -q -r requirements.txt kaggle adaption
+      - name: Resolve settings (users, base model, adapter public, win rate)
+        run: python -m automation.resolve
+      - name: Start the public Kaggle notebook on a T4 GPU
+        run: python -m automation.kaggle_eval push
+      - name: Wait for it (1-3 hours)
+        run: python -m automation.kaggle_eval wait
+
+  publish:
+    name: Check, cards, publish (Step 12)
+    needs: benchmark
+    if: ${{ !cancelled() && (needs.benchmark.result == 'success' || inputs.stage == 'publish') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: "${{ github.ref_name }}" }   # latest commit: picks up config edits made while the GPU ran
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install -q -r requirements.txt kaggle adaption
+      - run: bash scripts/build_all.sh
+      - run: python -m automation.resolve
+      - name: Download the benchmark results from Kaggle
+        run: python -m automation.kaggle_eval fetch
+      - name: Automatic checks + side-by-side review
+        run: python -m automation.review
+      - name: Fill and check the cards
+        id: cards
+        continue-on-error: true
+        run: python -m automation.cards
+      - name: Publish on Hugging Face and Kaggle (public)
+        if: steps.cards.outcome == 'success'
+        run: python -m automation.publish_all
+      - name: Save results and reports in the repo
+        if: always()
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          for f in results/${PROJECT}_*.md results/${PROJECT}_*.json results/release_state.json reports; do [ -e "$f" ] && git add -f "$f"; done
+          git diff --cached --quiet && exit 0
+          git commit -q -m "release(${PROJECT}): benchmark results, review and cards check"
+          for i in 1 2 3; do git pull -q --rebase && git push -q && break; sleep 5; done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ${{ inputs.project }}-release
+          path: |
+            reports/
+            results/${{ inputs.project }}_*
+            release/${{ inputs.project }}/model/*.md
+            release/${{ inputs.project }}/dataset/README.md
+          if-no-files-found: ignore
+      - name: Stop here if the cards still need you
+        if: steps.cards.outcome != 'success'
+        run: |
+          echo "::error::Cards incomplete: see the 'Your part' box on the run summary page, fix configs/project_${PROJECT}.json, then run again with stage = publish."
+          exit 1
+
+  demo:
+    name: Live demo, video, posts (Steps 13-14)
+    needs: publish
+    if: ${{ !cancelled() && (needs.publish.result == 'success' || inputs.stage == 'demo') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: "${{ github.ref_name }}" }   # includes the results committed by the publish job
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: |
+          pip install -q -r requirements.txt kaggle adaption gradio_client playwright
+          python -m playwright install --with-deps chromium > /dev/null
+          sudo apt-get install -y -qq ffmpeg > /dev/null
+      - run: bash scripts/build_all.sh
+      - run: python -m automation.resolve
+      - name: Hugging Face Space (ZeroGPU), smoke test, screenshot
+        continue-on-error: true
+        run: python -m automation.space
+      - name: Submission pack, LinkedIn drafts, draft video
+        run: python -m automation.promo
+      - name: Save in the repo
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          for f in reports results/${PROJECT}_demo.json; do [ -e "$f" ] && git add -f "$f"; done
+          git diff --cached --quiet && exit 0
+          git commit -q -m "release(${PROJECT}): demo, submission pack, LinkedIn drafts"
+          for i in 1 2 3; do git pull -q --rebase && git push -q && break; sleep 5; done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ inputs.project }}-video-and-submission
+          path: |
+            media/${{ inputs.project }}_video.mp4
+            media/demo_clip.webm
+            reports/
+          if-no-files-found: ignore
