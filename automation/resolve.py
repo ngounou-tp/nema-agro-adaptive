@@ -1,7 +1,7 @@
 """Step 1 of the automated release: work out every setting you used to type by hand.
 
 - Hugging Face user        <- from HF_TOKEN (whoami)
-- Kaggle user              <- KAGGLE_USERNAME secret
+- Kaggle user              <- the account of KAGGLE_API_TOKEN, or the KAGGLE_USERNAME secret with a legacy key
 - AutoScientist facts      <- Adaption API (latest succeeded run, or ADAPTION_RUN_ID): base model, win rate,
                               iterations, LoRA settings, training dataset id
 - Adapter on Hugging Face  <- copied from Adaption if it is not there yet (old notebook part B), then made public
@@ -187,12 +187,11 @@ def main():
     if not token:
         fail("The `HF_TOKEN` secret is missing. huggingface.co -> Settings -> Access Tokens -> New token (type **Write**), "
              "then GitHub repo -> Settings -> Secrets and variables -> Actions -> New repository secret `HF_TOKEN`.")
-    kaggle_user = env("KAGGLE_USERNAME")
-    if not kaggle_user or not (env("KAGGLE_KEY") or env("KAGGLE_API_TOKEN")):
-        fail("Kaggle secrets are missing. Set `KAGGLE_USERNAME` (your Kaggle username) and either `KAGGLE_API_TOKEN` "
-             "(kaggle.com -> Settings -> API -> Create New Token; starts with KGAT_) or `KAGGLE_KEY` (the key of an "
-             "older kaggle.json).")
+    if not (env("KAGGLE_API_TOKEN") or (env("KAGGLE_USERNAME") and env("KAGGLE_KEY"))):
+        fail("Kaggle secrets are missing. Set either `KAGGLE_API_TOKEN` (kaggle.com -> Settings -> API -> Create New "
+             "Token; starts with KGAT_) or `KAGGLE_USERNAME` + `KAGGLE_KEY` (the username and key of an older kaggle.json).")
     kaggle_api()  # fail now, with the fix, rather than as a bare 401 later in the run
+    kaggle_user = env("KAGGLE_USERNAME")  # with a token, kaggle_api() has set it to the token's account
 
     from huggingface_hub import HfApi, hf_hub_download
     api = HfApi(token=token)

@@ -85,9 +85,22 @@ class VerifyTests(unittest.TestCase):
         with self.assertRaises(FakeHTTPError):
             verify(FakeApi(error=FakeHTTPError(500)), {"KAGGLE_USERNAME": "alice"})
 
-    def test_token_for_another_account_is_reported(self):
-        with self.assertRaisesRegex(UnauthorizedError, "bob"):
-            verify(FakeApi(username="bob", method="ACCESS_TOKEN"), {"KAGGLE_USERNAME": "alice"})
+    def test_token_account_replaces_a_wrong_username(self):  # the token decides the account; the secret cannot
+        env = {"KAGGLE_USERNAME": "KAGGLE_USERNAME", "KAGGLE_API_TOKEN": TOKEN}
+        notes = verify(FakeApi(username="bob", method="ACCESS_TOKEN"), env)
+        self.assertEqual(env["KAGGLE_USERNAME"], "bob")
+        self.assertTrue(any("bob" in n for n in notes))
+        self.assertFalse(any("KAGGLE_USERNAME'" in n for n in notes))  # never echo the wrong secret's value
+
+    def test_token_account_fills_a_missing_username(self):
+        env = {"KAGGLE_API_TOKEN": TOKEN}
+        verify(FakeApi(username="bob", method="ACCESS_TOKEN"), env)
+        self.assertEqual(env["KAGGLE_USERNAME"], "bob")
+
+    def test_matching_username_needs_no_note(self):
+        env = {"KAGGLE_USERNAME": "Bob", "KAGGLE_API_TOKEN": TOKEN}
+        self.assertEqual(verify(FakeApi(username="bob", method="ACCESS_TOKEN"), env), [])
+        self.assertEqual(env["KAGGLE_USERNAME"], "Bob")
 
 
 class NoCredentialsMessageTests(unittest.TestCase):

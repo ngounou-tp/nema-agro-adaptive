@@ -74,8 +74,9 @@ def _status(error: Exception):
     return getattr(getattr(error, "response", None), "status_code", None)
 
 
-def verify(api, environ: MutableMapping[str, str]) -> None:
-    """One cheap authenticated call. 401/403 -> UnauthorizedError with the fix; anything else propagates."""
+def verify(api, environ: MutableMapping[str, str]) -> list[str]:
+    """One cheap authenticated call. 401/403 -> UnauthorizedError with the fix; anything else propagates.
+    With an API token, the token decides the account: KAGGLE_USERNAME is set (or corrected) to it. Returns notes."""
     # kagglesdk's HTTP client sends KAGGLE_API_TOKEN as a Bearer token whenever it is set, whatever authenticate()
     # recorded (it records the legacy method when the token is invalid but a username/key is found elsewhere)
     method = "ACCESS_TOKEN" if environ.get("KAGGLE_API_TOKEN") else str(api.config_values.get("auth_method", ""))
@@ -88,10 +89,17 @@ def verify(api, environ: MutableMapping[str, str]) -> None:
                                     + HOW_TO_FIX) from e
         raise
     who, want = str(api.config_values.get("username", "")), environ.get("KAGGLE_USERNAME", "")
-    if who and want and who.lower() != want.lower():
-        raise UnauthorizedError(f"The Kaggle credentials ({used}) belong to the account '{who}', but KAGGLE_USERNAME is "
-                                f"'{want}'. The notebook and models are created under KAGGLE_USERNAME, so the two must "
-                                "match: fix whichever secret is wrong.")
+    if not who or who.lower() == want.lower():
+        return []
+    if str(api.config_values.get("auth_method", "")) == "ACCESS_TOKEN":
+        # The notebook and models can only be created under the token's own account, so use it. The wrong value is
+        # not printed: GitHub masks secrets in logs anyway, and it may be a mistyped secret.
+        environ["KAGGLE_USERNAME"] = who
+        return [f"using the token's account '{who}' as the Kaggle username "
+                + ("(KAGGLE_USERNAME is not set)" if not want else
+                   "(the KAGGLE_USERNAME secret differs: correct it or delete it, it is not needed with a token)")]
+    raise UnauthorizedError(f"The Kaggle credentials ({used}) belong to the account '{who}', but KAGGLE_USERNAME "
+                            "names another account. Fix whichever secret is wrong.")
 
 
 def no_credentials_message(environ: MutableMapping[str, str]) -> str:
@@ -117,7 +125,8 @@ def kaggle_api():
     except SystemExit:
         fail(no_credentials_message(os.environ))
     try:
-        verify(api, os.environ)
+        for note in verify(api, os.environ):
+            print("::warning::Kaggle credentials: " + note)
     except UnauthorizedError as e:
         fail(str(e))
     return api
