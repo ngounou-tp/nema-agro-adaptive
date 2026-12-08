@@ -24,6 +24,7 @@ from automation.checkpoint_archive import extract_checkpoint
 from automation.common import (NAMES, env, fail, gh_output, gh_summary, is_placeholder, load_cfg, project,
                                save_cfg, save_state)
 from automation.kaggle_auth import kaggle_api
+from automation.training_record import lineage_rows, merge_evidence
 
 # --------------------------------------------------------------------------------------- licences
 # rank: higher = stricter. A dataset built from several sources takes the strictest one.
@@ -91,11 +92,11 @@ def find_run(client, run_id: str):
         return None
 
 
-def dataset_lineage(client, dataset_id: str, limit=8):
-    """Facts from the Adaption API: how the training dataset was made (uploaded -> adapted -> ...)."""
-    steps = []
+def dataset_lineage(client, dataset_id: str, limit=8) -> list[dict]:
+    """Facts from the Adaption API: how the training dataset was made, oldest first (uploaded -> adapted -> ...)."""
+    records = []
     seen = set()
-    while client and dataset_id and dataset_id not in seen and len(steps) < limit:
+    while client and dataset_id and dataset_id not in seen and len(records) < limit:
         seen.add(dataset_id)
         try:
             d = client.datasets.get(dataset_id)
@@ -103,14 +104,11 @@ def dataset_lineage(client, dataset_id: str, limit=8):
             print("could not read dataset", dataset_id, e)
             break
         ev = d.evaluation_summary
-        quality = ""
-        if ev and (ev.grade_before or ev.grade_after):
-            quality = f", quality {ev.grade_before or '?'} -> {ev.grade_after or '?'}"
-            if ev.improvement_percent is not None:
-                quality += f" ({ev.improvement_percent:+.0f}%)"
-        steps.append(f"{d.kind or 'dataset'} '{d.name or d.dataset_id}' ({d.row_count or '?'} rows{quality})")
+        records.append({"kind": d.kind or "dataset", "name": d.name or d.dataset_id, "rows": d.row_count,
+                        "grade_before": getattr(ev, "grade_before", None), "grade_after": getattr(ev, "grade_after", None),
+                        "improvement": getattr(ev, "improvement_percent", None)})
         dataset_id = d.source_dataset_id
-    return list(reversed(steps))
+    return list(reversed(records))
 
 
 def copy_weights_from_adaption(client, run, repo_id: str, api) -> None:
@@ -147,6 +145,14 @@ def copy_weights_from_adaption(client, run, repo_id: str, api) -> None:
         api.upload_folder(folder_path=str(Path(cfgs[0]).parent), repo_id=repo_id,
                           commit_message=f"LoRA adapter from Adaption AutoScientist run {run.id}")
         print("adapter uploaded to", repo_id)
+
+
+def published_gguf(api, repo: str) -> str:
+    """`repo` when the release workflow's gguf job has already put GGUF files there, else "" (no link in the card)."""
+    try:
+        return repo if any(f.endswith(".gguf") for f in api.list_repo_files(repo)) else ""
+    except Exception:  # not created yet
+        return ""
 
 
 # --------------------------------------------------------------------------------------- base model
@@ -235,6 +241,7 @@ def main():
     })
     if winrate:
         cfg["autoscientist_winrate"] = winrate
+    cfg["hf_gguf_repo"] = published_gguf(api, f"{hf_user}/{names['gguf']}")
 
     # AutoScientist row of the training table: facts from the API when you have not written it yourself
     if run is not None:
@@ -247,14 +254,10 @@ def main():
                    if getattr(hp, k, None) is not None]
             bits.append("best hyperparameters: " + ", ".join(hpb))
         auto_row = "; ".join(bits) + f" (run {run.id})"
-        steps = cfg.get("training_steps", [])
-        for row in steps:
-            if row[0].lower().startswith("autoscientist") and is_placeholder(row[2]):
-                row[2] = auto_row
-        lineage = dataset_lineage(client, run.dataset_id)
-        if lineage and not any(r[0] == "Adaptive Data log" for r in steps):
-            steps.insert(-1 if steps else 0, ["Adaptive Data log", "Adaptive Data (from the Adaption API)", " -> ".join(lineage)])
-        cfg["training_steps"] = steps
+        steps = [r for r in cfg.get("training_steps", []) if r[0] != "Adaptive Data log"]  # old single-row format
+        steps = [[r[0], r[1], auto_row] if r[0].lower().startswith("autoscientist") and is_placeholder(r[2]) else r
+                 for r in steps]
+        cfg["training_steps"] = merge_evidence(steps, lineage_rows(dataset_lineage(client, run.dataset_id)))
 
     save_cfg(p, cfg)
     state = {"project": p, "hf_user": hf_user, "kaggle_user": kaggle_user, "adapter": adapter, "base": base,

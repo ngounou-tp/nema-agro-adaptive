@@ -27,6 +27,19 @@ ADAPTERS = {k: v for k, v in ADAPTERS.items() if v}
 HERE = Path(__file__).parent
 TASKS = {"NEMA-Agro": json.loads((HERE / "tasks_agro.json").read_text(encoding="utf-8"))}
 TOKEN = os.environ.get("HF_TOKEN")
+# what a farmer or a judge reads in the Task menu; the value sent to run() stays the task key (API calls unchanged)
+TASK_LABELS = {
+    "agro_listing_extract": "Read a market message (sell / buy offer)",
+    "agro_unit_price": "Fair price check (local unit -> price per kg)",
+    "agro_coop_ledger": "Cooperative delivery ledger",
+    "agro_trace_record": "Harvest traceability record",
+    "agro_symptom_triage": "Crop problem triage",
+    "agro_input_safety": "Pesticide safety question",
+}
+
+
+def task_choices(project):
+    return [(TASK_LABELS.get(k, k), k) for k in TASKS[project]]
 
 USE_4BIT = os.environ.get("LOAD_4BIT", "0") == "1"  # set to 1 on a 16 GB GPU (Kaggle T4)
 kw = dict(token=TOKEN)
@@ -83,7 +96,7 @@ def on_task(project, task):
 
 def on_project(project):
     first = next(iter(TASKS[project]))
-    return gr.update(choices=list(TASKS[project]), value=first), *on_task(project, first)
+    return gr.update(choices=task_choices(project), value=first), *on_task(project, first)
 
 
 with gr.Blocks(title="NEMA-Agro") as demo:
@@ -91,7 +104,7 @@ with gr.Blocks(title="NEMA-Agro") as demo:
                 "Pick a task, edit the message (French, English or Pidgin), and compare with the base model.")
     with gr.Row():
         project = gr.Dropdown(names, value=names[0], label="Model")
-        task = gr.Dropdown(list(TASKS[names[0]]), value=next(iter(TASKS[names[0]])), label="Task")
+        task = gr.Dropdown(task_choices(names[0]), value=next(iter(TASKS[names[0]])), label="Task")
     user_input = gr.Textbox(lines=4, label="Input (edit me)")
     context = gr.Textbox(lines=6, label="Context passed to the model (reference tables, labels)")
     compare = gr.Checkbox(value=True, label="Also show the base model's answer")

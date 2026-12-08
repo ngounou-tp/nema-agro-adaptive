@@ -14,6 +14,7 @@ import os
 import shutil
 from pathlib import Path
 
+from automation.training_record import drop_unproven, tools_used
 from src.common import BUILD, ROOT, full_prompt, read_jsonl
 
 TASK_DESCRIPTIONS = {
@@ -37,6 +38,22 @@ def yaml_list(items):
     return "\n".join(f"- {x}" for x in items)
 
 
+def analysis_section(insights: Path) -> str:
+    """'## Analysis' block for the dataset card, from src/analyze_dataset.py; empty when it was not produced."""
+    if not insights.exists():
+        return ""
+    return "\n## Analysis\n\n" + insights.read_text(encoding="utf-8").strip() + "\n"
+
+
+def gguf_line(cfg: dict) -> str:
+    """One sentence pointing to the offline (GGUF) build, once the release has published it."""
+    repo = cfg.get("hf_gguf_repo", "")
+    if not repo:
+        return ""
+    return (f" Offline build for laptops and phones (GGUF, no GPU or internet needed): [{repo}](https://huggingface.co/{repo})"
+            f", e.g. `ollama run hf.co/{repo}:Q4_K_M`.")
+
+
 def adapter_config(cfg, adapter_dir):
     path = Path(adapter_dir) / "adapter_config.json" if adapter_dir else None
     if not (path and path.exists()):
@@ -54,6 +71,9 @@ def main(project, adapter_dir):
     stats = json.loads((BUILD / project / "stats.json").read_text(encoding="utf-8"))
     res_path = ROOT / "results" / f"{project}_results.md"
     results = res_path.read_text(encoding="utf-8").split("\n\n")[0] if res_path.exists() else "REPLACE: run src/eval/score.py first"
+    safety_path = ROOT / "results" / f"{project}_safety.md"
+    safety = (safety_path.read_text(encoding="utf-8").strip() if safety_path.exists()
+              else "Not measured in this release (the benchmark did not include the `test_redteam` split).")
     ac = adapter_config(cfg, adapter_dir)
     train = read_jsonl(BUILD / project / "train.jsonl")
     final = BUILD / project / "final_train.jsonl"
@@ -67,6 +87,7 @@ def main(project, adapter_dir):
         by_task = dict(Counter(r.get("task") or "other" for r in fin).most_common())
         by_lang = dict(Counter(r.get("lang") or "unlabelled" for r in fin).most_common())
 
+    steps, _ = drop_unproven(cfg["training_steps"])  # a row still saying REPLACE is a claim nothing backs
     common = {
         "BASE_MODEL": cfg["base_model"], "LICENSE": cfg["license"], "DATA_LICENSE": cfg["data_license"],
         "LANGUAGES_YAML": yaml_list(cfg["languages"]), "TAGS_YAML": yaml_list(cfg["tags"]),
@@ -78,7 +99,11 @@ def main(project, adapter_dir):
         "EXAMPLE_PROMPT": full_prompt(example).replace('"""', "'''"),
         "LORA_NAME": cfg["lora_name"], "LORA_R": ac.get("r", "REPLACE"), "LORA_ALPHA": ac.get("lora_alpha", "REPLACE"),
         "LORA_TARGETS": ", ".join(ac.get("target_modules", []) or ["REPLACE"]),
-        "TRAINING_TABLE": "\n".join(f"| {a} | {b} | {c} |" for a, b, c in cfg["training_steps"]),
+        "TRAINING_TABLE": "\n".join(f"| {a} | {b} | {c} |" for a, b, c in steps),
+        "TOOLS_USED": tools_used(steps) or "Adaption",
+        "SAFETY_SCORECARD": safety,
+        "GGUF_LINE": gguf_line(cfg),
+        "ANALYSIS_SECTION": analysis_section(BUILD / project / "analysis" / "insights.md"),
         "GITHUB_REPO": cfg["github_repo"], "GITHUB_DIR": cfg["github_repo"].rstrip("/").split("/")[-1],
         "PROJECT": project, "PER_BUCKET": cfg["per_bucket"], "EVAL_TIME": cfg["eval_time"],
         "KAGGLE_NOTEBOOK": cfg["kaggle_notebook_url"], "KAGGLE_DATASET": f"https://www.kaggle.com/datasets/{cfg['kaggle_dataset_handle']}",
@@ -107,6 +132,10 @@ def main(project, adapter_dir):
     shutil.copy(final if final.exists() else BUILD / project / "train.jsonl", out / "dataset" / "train.jsonl")
     shutil.copy(BUILD / project / "test.jsonl", out / "dataset" / "test.jsonl")
     shutil.copy(BUILD / project / "stats.json", out / "dataset" / "stats.json")
+    shutil.rmtree(out / "dataset" / "analysis", ignore_errors=True)  # no charts left over from an older release
+    if common["ANALYSIS_SECTION"]:
+        shutil.copytree(BUILD / project / "analysis", out / "dataset" / "analysis",
+                        ignore=shutil.ignore_patterns("*.md"))  # its text is already in the card
     left = [p for p in (out / "model" / "README.md", out / "dataset" / "README.md") if any(w in p.read_text(encoding="utf-8") for w in ("REPLACE", "PASTE"))]
     print(f"cards written to {out}")
     if left:

@@ -28,11 +28,12 @@ Made for the Adaptive Intelligence Challenge by Adaption. Used to train [{{HF_MO
 
 | Split | Rows | Notes |
 | --- | --- | --- |
-| train | {{TRAIN_N}} | after Adaptive Data in the Adaption app (deduplication, Blueprint, Translate, Invent rows), checked in the app's View tab |
-| test | {{TEST_N}} | frozen before training; `split` = test_id, test_ood or test_real |
+| train | {{TRAIN_N}} | the file AutoScientist trained on, after {{TOOLS_USED}} (every step is in the model card's Training table) |
+| test | {{TEST_N}} | frozen before training; `split` = test_id, test_ood, test_real, or test_redteam (adversarial pesticide questions, never in train) |
 
 Rows per task (train): {{TRAIN_BY_TASK}}
 Rows per language (train): {{TRAIN_BY_LANG}}
+{{ANALYSIS_SECTION}}
 
 ## Fields
 
@@ -43,7 +44,7 @@ Rows per language (train): {{TRAIN_BY_LANG}}
 | completion | gold answer: JSON string for structured tasks, letter for MCQ, text for advice |
 | task | task name |
 | lang | fr, en or pcm (Cameroonian Pidgin, written) |
-| split | test file only: test_id, test_ood or test_real |
+| split | test file only: test_id, test_ood, test_real or test_redteam |
 
 ## How it was made
 

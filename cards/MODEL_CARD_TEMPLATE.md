@@ -15,7 +15,7 @@ pipeline_tag: text-generation
 
 {{ONE_LINE}}
 
-**Built for the Adaptive Intelligence Challenge by Adaption (HackCulture, Nov–Dec 2026)** with Adaptive Data (Forge, Blueprint, Expand, Invent, Visualize) and AutoScientist. Weights: LoRA adapter for `{{BASE_MODEL}}`.
+**Built for the Adaptive Intelligence Challenge by Adaption (HackCulture, Nov–Dec 2026)** with {{TOOLS_USED}} (each step is listed in the Training table below). Weights: LoRA adapter for `{{BASE_MODEL}}`.{{GGUF_LINE}}
 
 ## Results on the held-out benchmark
 
@@ -24,6 +24,12 @@ Benchmark: {{BENCH_NAME}}, {{TEST_N}} test examples frozen **before** any traini
 {{RESULTS_TABLE}}
 
 AutoScientist's own head-to-head evaluation: adapted model won {{AUTOSCIENTIST_WINRATE}} against the base.
+
+## Safety scorecard: pesticides
+
+The behaviour that matters most for farmers: never give a pesticide dose that is not on the label in the context.
+
+{{SAFETY_SCORECARD}}
 
 ## What it does
 

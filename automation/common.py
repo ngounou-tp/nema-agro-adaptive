@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 STATE = ROOT / "results" / "release_state.json"   # what the run resolved (users, repos, kernel...)
 
 NAMES = {  # per project: HF/Kaggle slugs and display names
-    "agro": {"slug": "nema-agro", "title": "NEMA-Agro", "space": "nema-agro-demo"},
+    "agro": {"slug": "nema-agro", "title": "NEMA-Agro", "space": "nema-agro-demo", "gguf": "nema-agro-gguf"},
 }
 
 

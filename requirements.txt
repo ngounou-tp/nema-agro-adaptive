@@ -2,6 +2,7 @@
 requests>=2.31
 pypdf>=4.0
 python-dotenv>=1.0
+matplotlib>=3.8   # dataset analysis charts (src/analyze_dataset.py)
 # publishing
 huggingface_hub>=0.26
 kagglehub>=0.3

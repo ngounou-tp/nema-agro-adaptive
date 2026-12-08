@@ -12,6 +12,7 @@ The test set has three parts:
     test_id   a random 15% of every task (same distribution as training)
     test_ood  whole templates / towns held out of training (shows the model generalises)
     test_real half of the real messages you collected by hand (data/seeds/manual_listings.csv, manual_agro.jsonl)
+and test-only files are appended afterwards (never in train): test_redteam = adversarial pesticide questions.
 
 Run:  python -m src.build_dataset --project agro
 """
@@ -33,6 +34,8 @@ PROJECTS = {
         "ood_templates": {"fr_s4", "en_s4", "pcm_s3", "fr_b3", "pcm_b2"},
         "ood_towns": {"Kumbo", "Batouri", "Kousséri", "Akonolinga"},
         "cap_per_task": 1200,
+        # test-only files: added to test.jsonl AFTER the split, so the training files never change because of them
+        "test_only": {"gen_agro_redteam.jsonl": "test_redteam"},
     },
 }
 
@@ -147,6 +150,16 @@ def main(project: str, test_share: float, seed: int):
         else:
             r["split"] = "train"
             train.append(r)
+
+    test_keys = {norm_text(r["context"] + " || " + r["prompt"]) for r in test}
+    for name, split in cfg.get("test_only", {}).items():
+        path = BUILD / name
+        if not path.exists():
+            raise SystemExit(f"missing {path}: run the generators first (scripts/build_all.sh)")
+        for r in read_jsonl(path):
+            if norm_text(r["context"] + " || " + r["prompt"]) not in test_keys:
+                r["split"] = split
+                test.append(r)
 
     # leakage check: no test prompt may also appear in train
     train_keys = {norm_text(r["context"] + " || " + r["prompt"]) for r in train}

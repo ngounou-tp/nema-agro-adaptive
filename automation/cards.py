@@ -2,10 +2,12 @@
 
 Filled automatically: notebook address, how long the benchmark took, examples per task, AutoScientist win rate
 (from automation.resolve), dataset licence, honest "measured weak spots" lines in Limitations, and the training
-data actually used by AutoScientist (downloaded from Adaption and cleaned by src/merge_adapted.py when possible).
+data actually used by AutoScientist (downloaded from Adaption and cleaned by src/merge_adapted.py when possible),
+and the data analysis (charts + findings, src/analyze_dataset.py) shown in the dataset card.
 
-Left to you (the script lists exactly which lines): the rows of configs/project_<p>.json -> "training_steps" and
-"sources" that still contain REPLACE. Delete a row if you did not use that tool.
+Nothing is left to you: rows of configs/project_<p>.json -> "training_steps" and "sources" that still contain
+REPLACE are claims nobody backed, so they are dropped from the cards (the run summary lists them; write the row
+yourself to put it back). The training table is otherwise built from the Adaption API (automation/training_record.py).
 
 Run: PROJECT=agro python -m automation.cards
 """
@@ -20,9 +22,11 @@ import tempfile
 from pathlib import Path
 
 from automation.common import ROOT, env, fail, gh_summary, is_placeholder, load_cfg, load_state, project, save_cfg
+from automation.training_record import drop_unproven, pidgin_limitation
 from src.common import BUILD
 
 AUTO_TAG = "(measured on the benchmark)"
+ANALYSIS_STEP = "Analyse & visualise"
 
 
 def adaption_training_data(p: str, dataset_id: str) -> None:
@@ -43,6 +47,15 @@ def adaption_training_data(p: str, dataset_id: str) -> None:
             print(f"Adaption training data gave only {n} usable rows; publishing the seed train.jsonl instead")
     except Exception as e:
         print("could not download the training data from Adaption (publishing the seed train.jsonl):", e)
+
+
+def run_analysis(p: str) -> None:
+    """Charts and findings for the dataset card. A failure only leaves the Analysis section out, it never blocks."""
+    stale = BUILD / p / "analysis" / "insights.md"
+    stale.unlink(missing_ok=True)  # never publish an analysis of an older file
+    r = subprocess.run([sys.executable, "-m", "src.analyze_dataset", "--project", p], cwd=ROOT)
+    if r.returncode:
+        print(f"::warning::dataset analysis failed (exit {r.returncode}); the dataset card goes out without its Analysis section")
 
 
 def auto_fill_rows(cfg: dict) -> None:
@@ -72,15 +85,42 @@ def auto_fill_rows(cfg: dict) -> None:
             cfg["sources"] = fixed
 
 
+def evidence_only(p: str, cfg: dict) -> list[str]:
+    """Analysis row, Pidgin disclosure, then drop every row nobody backed. Returns notes for the run summary."""
+    steps = [r for r in cfg.get("training_steps", []) if r[0] != ANALYSIS_STEP]
+    insights = BUILD / p / "analysis" / "insights.md"
+    if insights.exists():
+        n_charts = len(list(insights.parent.glob("*.png")))
+        n_findings = sum(1 for line in insights.read_text(encoding="utf-8").splitlines() if line.startswith("- "))
+        row = [ANALYSIS_STEP, "this repo (src/analyze_dataset.py), every release",
+               f"{n_charts} charts and {n_findings} data-backed findings: task and language balance, label balance, "
+               "price gaps to WFP references, test-set make-up (dataset card, Analysis section)"]
+        at = next((i for i, r in enumerate(steps) if r[0].lower().startswith("autoscientist")), len(steps))
+        steps = steps[:at] + [row] + steps[at:]
+    steps, dropped = drop_unproven(steps)
+    cfg["training_steps"] = steps
+    sources = cfg.get("sources", [])
+    cfg["sources"] = [r for r in sources if not any(is_placeholder(x) for x in r)]
+    n_src = len(sources) - len(cfg["sources"])
+
+    lexicon = json.loads((ROOT / "data" / "lexicon" / "agro_lexicon.json").read_text(encoding="utf-8"))
+    pcm = pidgin_limitation(lexicon.get("_pcm_native_speaker_review", {}))
+    lim = [l for l in cfg.get("limitations", "").split("\n") if "Pidgin (pcm) forms were written" not in l]
+    cfg["limitations"] = "\n".join(lim + ([pcm] if pcm else []))
+
+    notes = []
+    if dropped:
+        notes.append("Not on the cards, because nothing proves them: training steps " + ", ".join(f"**{d}**" for d in dropped)
+                     + f". If you did use them, write what you did in `configs/project_{p}.json` -> `training_steps`.")
+    if n_src:
+        notes.append(f"{n_src} unfilled `sources` row(s) left out. If you gave documents to Forge, list them there "
+                     "(title, publisher + URL, licence): republishing needs their licence.")
+    return notes
+
+
 def checklist(p: str, cfg: dict, review: dict) -> tuple[list, list]:
     """Returns (todos for you, automatic failures). Mirrors the playbook's 'Before you publish, check' table."""
     todos, bad = [], []
-    for i, row in enumerate(cfg.get("training_steps", [])):
-        if any(is_placeholder(x) for x in row):
-            todos.append(f"`training_steps` row {i + 1} (**{row[0]}**): {row[2]}")
-    for i, row in enumerate(cfg.get("sources", [])):
-        if any(is_placeholder(x) for x in row):
-            todos.append(f"`sources` row {i + 1}: title, publisher + URL, licence of each document you gave Forge")
     if is_placeholder(cfg.get("autoscientist_winrate", "")):
         todos.append("AutoScientist win rate: type it in the workflow form (**winrate**), e.g. 68%, or add the ADAPTION_API_KEY secret")
     todos += load_state().get("licence_problems", [])
@@ -125,10 +165,15 @@ def main():
         lim.append(f"- `{t}`: the adapted model scores {pt['adapted']:.0%} vs {pt['base']:.0%} for the base model "
                    f"({pt['metric']}) {AUTO_TAG}; do not rely on it for this task yet.")
     cfg["limitations"] = "\n".join(lim)
-    auto_fill_rows(cfg)
-    save_cfg(p, cfg)
-
+    # the published training file first, then the analysis of that file, then the evidence rows that cite it
     adaption_training_data(p, st.get("adaption_dataset_id", ""))
+    run_analysis(p)
+    auto_fill_rows(cfg)
+    notes = evidence_only(p, cfg)
+    save_cfg(p, cfg)
+    if notes:
+        gh_summary("### Left out of the cards\n\n" + "\n".join(f"- {n}" for n in notes))
+
     extra = ["--adapter-dir", env("ADAPTER_DIR")] if env("ADAPTER_DIR") else []  # local tests only
     subprocess.run([sys.executable, "-m", "src.make_cards", "--project", p, *extra], check=True, cwd=ROOT)
     todos, bad = checklist(p, cfg, review)

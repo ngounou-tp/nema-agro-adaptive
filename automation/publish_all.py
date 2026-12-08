@@ -28,6 +28,22 @@ def body(card: str) -> str:
     return card.strip()
 
 
+def kaggle_description(card: str, hf_dataset_repo: str) -> str:
+    """Kaggle cannot show the card's relative chart links: point them at the same files on Hugging Face."""
+    return body(card).replace("](analysis/", f"](https://huggingface.co/datasets/{hf_dataset_repo}/resolve/main/analysis/")
+
+
+def kaggle_files(src: Path, dest: Path) -> None:
+    """Kaggle skips sub-folders: copy the files, with the charts flattened to analysis_<name>.png."""
+    for f in src.iterdir():
+        if f.is_file():
+            shutil.copy(f, dest / f.name)
+        elif f.is_dir():
+            for g in f.iterdir():
+                if g.is_file():
+                    shutil.copy(g, dest / f"{f.name}_{g.name}")
+
+
 def fit(text: str, lo: int, hi: int) -> str:
     text = " ".join(text.split())
     if len(text) > hi:
@@ -71,13 +87,12 @@ def publish_kaggle_dataset(a, p, cfg, rel):
     handle = cfg["kaggle_dataset_handle"]
     names = NAMES[p]
     folder = Path(tempfile.mkdtemp())
-    for f in (rel / "dataset").iterdir():
-        shutil.copy(f, folder / f.name)
+    kaggle_files(rel / "dataset", folder)
     card = (rel / "dataset" / "README.md").read_text(encoding="utf-8")
     meta = {"id": handle, "title": fit(f"{names['title']} dataset (fr / en / Pidgin)", 6, 50),
-            "subtitle": fit(cfg["one_line"], 20, 80), "description": body(card), "isPrivate": False,
-            "licenses": [{"name": cfg.get("data_license_kaggle", "CC-BY-4.0")}],
-            "keywords": ["agriculture", "africa", "nlp", "text generation"] if p == "agro" else ["africa", "nlp", "environment"]}
+            "subtitle": fit(cfg["one_line"], 20, 80), "description": kaggle_description(card, cfg["hf_dataset_repo"]),
+            "isPrivate": False, "licenses": [{"name": cfg.get("data_license_kaggle", "CC-BY-4.0")}],
+            "keywords": ["agriculture", "africa", "nlp", "text generation"]}
     found = exists(lambda: a.dataset_status(handle))
     for lic in (meta["licenses"][0]["name"], "other"):  # "other" if Kaggle refuses the exact licence name
         meta["licenses"] = [{"name": lic}]

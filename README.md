@@ -14,7 +14,7 @@ Follow the playbook document step by step; this README is only the map.
 | Build the training files + frozen test set | Kaggle notebook 1 (CPU) | `notebooks/kaggle_1_build_data.ipynb` |
 | Improve, Invent, Expand, Visualize, train | Adaption app | upload `agro_adaption_seed.csv` |
 | Benchmark, cards, publish to Hugging Face + Kaggle | Kaggle notebook 2 (GPU) | `notebooks/kaggle_2_eval_and_release.ipynb` |
-| **Or all of Steps 11-14 in one click** (benchmark, cards, publish, demo, submission pack) | GitHub Actions -> Release | `.github/workflows/release.yml`, see `automation/README.md` |
+| **Or all of Steps 11-14 in one click** (benchmark, safety scorecard, data analysis, cards, publish, offline GGUF build, demo, submission pack) | GitHub Actions -> Release | `.github/workflows/release.yml`, see `automation/README.md` |
 | Demo / serving / NEMA integration | Hugging Face Space or GPU server; Laravel + Flutter | `demo/`, `serve/`, `integration/` |
 
 ## Folder map
@@ -24,8 +24,10 @@ Follow the playbook document step by step; this README is only the map.
 | `data/seeds/symptom_table.csv` | pest & disease table used as context; fill `source_url` and `verified_by` for each row |
 | `data/seeds/manual_listings.csv` | real marketplace messages you label by hand, one row each (half go to the test set) |
 | `data/seeds/advice_mcq.csv` | your multiple-choice questions written from documents (test only) |
-| `src/generators/` | synthetic task generators with exact labels |
-| `src/build_dataset.py` | dedupe, freeze test set (random + held-out templates/towns/items + real messages), export for Adaption |
+| `src/generators/` | synthetic task generators with exact labels; `gen_agro_redteam.py` = adversarial pesticide questions (test only) |
+| `src/build_dataset.py` | dedupe, freeze test set (random + held-out templates/towns/items + real messages + red team), export for Adaption |
+| `src/analyze_dataset.py` | charts and findings about the training data (language and task balance, price gaps, safety labels) for the dataset card |
+| `automation/` | the one-click release (GitHub Actions), including the offline GGUF build (`gguf.py`) |
 | `src/adaption_client.py` | optional REST client for Adaptive Data (the app does the same) |
 | `src/merge_adapted.py` | optional check of downloaded adapted files |
 | `src/eval/run_eval.py`, `src/eval/score.py` | benchmark generation (GPU) and scoring |
