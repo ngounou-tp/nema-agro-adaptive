@@ -87,7 +87,7 @@ def wait_until(check, tries: int = 6, delay: float = 20) -> bool:
     return False
 
 
-def is_licence_error(e: Exception) -> bool:
+def is_licence_error(e: BaseException) -> bool:
     return "licen" in str(e).lower()
 
 
@@ -134,7 +134,13 @@ def publish_kaggle_dataset(a, p, cfg, rel):
             else:
                 check_resp(a.dataset_create_new(str(folder), public=True, quiet=True), "dataset create")
             break
-        except Exception as e:
+        except (Exception, SystemExit) as e:
+            # kaggle-cli calls sys.exit() for some server-side validation failures
+            # (including "You've specified an invalid license") instead of raising
+            # an Exception.  Handle that response exactly like its exception form.
+            if lic != "other" and is_licence_error(e):
+                print(f"Kaggle refused licence {lic!r} ({e}); retrying as 'other' (licence stated in the description)")
+                continue
             # a create that timed out (HTTP 499/5xx) is often done anyway: then a retry only hits "title already in use"
             if not found and wait_until(lambda: exists(lambda: a.dataset_status(handle))):
                 print(f"Kaggle answered {e} but the dataset {handle} was created; continuing")
@@ -145,7 +151,6 @@ def publish_kaggle_dataset(a, p, cfg, rel):
                      "it (or rename it), then run again with stage = publish.")
             if lic == "other" or not is_licence_error(e):
                 raise
-            print(f"Kaggle refused licence {lic!r} ({e}); retrying as 'other' (licence stated in the description)")
     # title/subtitle/description/visibility also on updates (create_version does not touch them)
     for _ in range(10):
         try:

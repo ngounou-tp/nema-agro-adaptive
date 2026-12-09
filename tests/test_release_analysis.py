@@ -107,6 +107,19 @@ class KagglePublishTests(unittest.TestCase):
         self.pa.publish_kaggle_dataset(a, "agro", self.cfg, self.rel)
         self.assertEqual(a.calls[:2], ["CC-BY-4.0", "other"])
 
+    def test_system_exit_for_invalid_licence_retries_as_other(self):
+        class Refuses(FakeKaggle):
+            def dataset_create_new(self, folder, public, quiet):
+                meta = json.loads((Path(folder) / "dataset-metadata.json").read_text())
+                self.calls.append(meta["licenses"][0]["name"])
+                if meta["licenses"][0]["name"] != "other":
+                    raise SystemExit("You've specified an invalid license")
+                self.existing.add(meta["id"])
+                return {}
+        a = Refuses()
+        self.pa.publish_kaggle_dataset(a, "agro", self.cfg, self.rel)
+        self.assertEqual(a.calls[:2], ["CC-BY-4.0", "other"])
+
 
 if __name__ == "__main__":
     unittest.main()
