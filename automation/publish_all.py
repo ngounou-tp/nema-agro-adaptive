@@ -33,9 +33,10 @@ def body(card: str) -> str:
     return card.strip()
 
 
-def kaggle_description(card: str, hf_dataset_repo: str) -> str:
-    """Kaggle cannot show the card's relative chart links: point them at the same files on Hugging Face."""
-    return body(card).replace("](analysis/", f"](https://huggingface.co/datasets/{hf_dataset_repo}/resolve/main/analysis/")
+def kaggle_description(card: str, hf_dataset_repo: str, data_licence: str) -> str:
+    """Kaggle cannot show the card's relative chart links or YAML license header."""
+    content = body(card).replace("](analysis/", f"](https://huggingface.co/datasets/{hf_dataset_repo}/resolve/main/analysis/")
+    return f"## Licence\n\nThis dataset is licensed under **{data_licence}**.\n\n{content}"
 
 
 def kaggle_files(src: Path, dest: Path) -> None:
@@ -92,10 +93,6 @@ def wait_until(check, tries: int = 6, delay: float = 20) -> bool:
     return False
 
 
-def is_licence_error(e: BaseException) -> bool:
-    return "licen" in str(e).lower()
-
-
 def own_dataset_titled(a, title: str) -> str:
     """owner/slug of your Kaggle dataset with exactly this title, or ""."""
     try:
@@ -120,8 +117,12 @@ def publish_kaggle_dataset(a, p, cfg, rel):
     kaggle_files(rel / "dataset", folder)
     card = (rel / "dataset" / "README.md").read_text(encoding="utf-8")
     meta = {"id": handle, "title": fit(f"{names['title']} dataset (fr / en / Pidgin)", 6, 50),
-            "subtitle": fit(cfg["one_line"], 20, 80), "description": kaggle_description(card, cfg["hf_dataset_repo"]),
-            "isPrivate": False, "licenses": [{"name": cfg.get("data_license_kaggle", "CC-BY-4.0")}],
+            "subtitle": fit(cfg["one_line"], 20, 80),
+            "description": kaggle_description(card, cfg["hf_dataset_repo"], cfg.get("data_license", "CC-BY-4.0")),
+            # Kaggle's API has rejected valid SPDX license identifiers in this
+            # field.  "other" is an explicitly supported Kaggle dataset value;
+            # the precise license is stated at the top of the public card.
+            "isPrivate": False, "licenses": [{"name": "other"}],
             "keywords": ["agriculture", "africa", "nlp", "text generation"]}
     found = exists(lambda: a.dataset_status(handle))
     if not found:  # same title under another address of yours (an earlier release): update that one
@@ -130,7 +131,7 @@ def publish_kaggle_dataset(a, p, cfg, rel):
         if found:
             print(f"::warning::Your Kaggle dataset titled {meta['title']!r} is at {handle} (not {meta['id']}): updating it")
             meta["id"] = handle
-    for lic in (meta["licenses"][0]["name"], "other"):  # "other" if Kaggle refuses the exact licence name
+    for lic in ("other",):
         meta["licenses"] = [{"name": lic}]
         (folder / "dataset-metadata.json").write_text(json.dumps(meta, indent=2, ensure_ascii=False))
         try:
@@ -140,12 +141,6 @@ def publish_kaggle_dataset(a, p, cfg, rel):
                 check_resp(a.dataset_create_new(str(folder), public=True, quiet=True), "dataset create")
             break
         except (Exception, SystemExit) as e:
-            # kaggle-cli calls sys.exit() for some server-side validation failures
-            # (including "You've specified an invalid license") instead of raising
-            # an Exception.  Handle that response exactly like its exception form.
-            if lic != "other" and is_licence_error(e):
-                print(f"Kaggle refused licence {lic!r} ({e}); retrying as 'other' (licence stated in the description)")
-                continue
             # a create that timed out (HTTP 499/5xx) is often done anyway: then a retry only hits "title already in use"
             if not found and wait_until(lambda: exists(lambda: a.dataset_status(handle))):
                 print(f"Kaggle answered {e} but the dataset {handle} was created; continuing")
@@ -154,8 +149,7 @@ def publish_kaggle_dataset(a, p, cfg, rel):
                 fail(f"Kaggle says the title {meta['title']!r} is taken, but no dataset of yours with it answers at "
                      f"{handle}. Open kaggle.com -> your profile -> Datasets: if it is there under another name, delete "
                      "it (or rename it), then run again with stage = publish.")
-            if lic == "other" or not is_licence_error(e):
-                raise
+            raise
     # title/subtitle/description/visibility also on updates (create_version does not touch them)
     for _ in range(10):
         try:

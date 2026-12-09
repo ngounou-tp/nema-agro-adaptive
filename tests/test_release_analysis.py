@@ -26,8 +26,9 @@ class KaggleTests(unittest.TestCase):
 
     def test_chart_links_point_to_hugging_face(self):
         card = "---\nlicense: x\n---\n# T\n![c](analysis/task_language.png)\n"
-        self.assertEqual(kaggle_description(card, "u/ds"),
-                         "# T\n![c](https://huggingface.co/datasets/u/ds/resolve/main/analysis/task_language.png)")
+        self.assertEqual(kaggle_description(card, "u/ds", "cc-by-4.0"),
+                         "## Licence\n\nThis dataset is licensed under **cc-by-4.0**.\n\n# T\n"
+                         "![c](https://huggingface.co/datasets/u/ds/resolve/main/analysis/task_language.png)")
 
     def test_charts_are_flattened_because_kaggle_skips_folders(self):
         with tempfile.TemporaryDirectory() as s, tempfile.TemporaryDirectory() as d:
@@ -98,31 +99,18 @@ class KagglePublishTests(unittest.TestCase):
         self.assertEqual(url, "https://www.kaggle.com/datasets/me/old-slug")
         self.assertEqual(a.calls, ["version", "metadata"])
 
-    def test_real_licence_refusal_still_retries_as_other(self):
-        class Refuses(FakeKaggle):
+    def test_dataset_always_uses_kaggle_other_license(self):
+        class AcceptsOther(FakeKaggle):
             def dataset_create_new(self, folder, public, quiet):
                 meta = json.loads((Path(folder) / "dataset-metadata.json").read_text())
                 self.calls.append(meta["licenses"][0]["name"])
                 if meta["licenses"][0]["name"] != "other":
-                    raise RuntimeError("Invalid license CC-BY-4.0")
+                    raise AssertionError("publisher must not send a provider-specific license identifier")
                 self.existing.add(meta["id"])
                 return {}
-        a = Refuses()
+        a = AcceptsOther()
         self.pa.publish_kaggle_dataset(a, "agro", self.cfg, self.rel)
-        self.assertEqual(a.calls[:2], ["CC-BY-4.0", "other"])
-
-    def test_system_exit_for_invalid_licence_retries_as_other(self):
-        class Refuses(FakeKaggle):
-            def dataset_create_new(self, folder, public, quiet):
-                meta = json.loads((Path(folder) / "dataset-metadata.json").read_text())
-                self.calls.append(meta["licenses"][0]["name"])
-                if meta["licenses"][0]["name"] != "other":
-                    raise SystemExit("You've specified an invalid license")
-                self.existing.add(meta["id"])
-                return {}
-        a = Refuses()
-        self.pa.publish_kaggle_dataset(a, "agro", self.cfg, self.rel)
-        self.assertEqual(a.calls[:2], ["CC-BY-4.0", "other"])
+        self.assertEqual(a.calls, ["other", "metadata"])
 
 
 if __name__ == "__main__":
