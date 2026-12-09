@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from automation.publish_all import kaggle_description, kaggle_files
+from automation.publish_all import kaggle_description, kaggle_files, kaggle_model_licence
 from src.make_cards import analysis_section
 
 
@@ -20,6 +20,10 @@ class AnalysisSectionTests(unittest.TestCase):
 
 
 class KaggleTests(unittest.TestCase):
+    def test_model_licence_uses_kaggle_models_name(self):
+        self.assertEqual(kaggle_model_licence({"license": "apache-2.0"}), "Apache 2.0")
+        self.assertEqual(kaggle_model_licence({"license": "MIT"}), "MIT")
+
     def test_chart_links_point_to_hugging_face(self):
         card = "---\nlicense: x\n---\n# T\n![c](analysis/task_language.png)\n"
         self.assertEqual(kaggle_description(card, "u/ds"),

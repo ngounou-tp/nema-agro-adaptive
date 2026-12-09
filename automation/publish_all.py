@@ -21,6 +21,11 @@ from automation.common import NAMES, ROOT, env, fail, gh_summary, load_cfg, load
 KAGGLE_MODEL_LICENCE = {"apache-2.0": "Apache 2.0", "mit": "MIT"}
 
 
+def kaggle_model_licence(cfg: dict) -> str:
+    """Translate the Hugging Face-style SPDX id to Kaggle Models' display name."""
+    return KAGGLE_MODEL_LICENCE.get(str(cfg.get("license", "")).lower(), "Apache 2.0")
+
+
 def body(card: str) -> str:
     """Card without its YAML header (Kaggle descriptions are plain Markdown)."""
     if card.startswith("---"):
@@ -165,11 +170,13 @@ def publish_kaggle_dataset(a, p, cfg, rel):
 def publish_kaggle_model(a, p, cfg, rel, token):
     owner, slug, framework, instance = cfg["kaggle_model_handle"].split("/")
     names = NAMES[p]
+    licence = kaggle_model_licence(cfg)
     card = (rel / "model" / "README.md").read_text(encoding="utf-8")
     mfolder = Path(tempfile.mkdtemp())
     (mfolder / "model-metadata.json").write_text(json.dumps({
         "ownerSlug": owner, "slug": slug, "title": f"{names['title']} LoRA", "subtitle": fit(cfg["one_line"], 20, 80),
-        "isPrivate": False, "description": body(card)}, indent=2, ensure_ascii=False))
+        # Kaggle validates the parent model's license separately from its variation.
+        "licenseName": licence, "isPrivate": False, "description": body(card)}, indent=2, ensure_ascii=False))
     if exists(lambda: a.model_get(f"{owner}/{slug}")):
         check_resp(a.model_update(str(mfolder)), "model update")
     else:
@@ -185,7 +192,7 @@ def publish_kaggle_model(a, p, cfg, rel, token):
     (ifolder / "model-instance-metadata.json").write_text(json.dumps({
         "ownerSlug": owner, "modelSlug": slug, "instanceSlug": instance, "framework": framework,
         "overview": f"LoRA adapter for {cfg['base_model']}. {cfg['one_line']}", "usage": usage,
-        "licenseName": KAGGLE_MODEL_LICENCE.get(cfg["license"], "Apache 2.0"), "fineTunable": True,
+        "licenseName": licence, "fineTunable": True,
         "trainingData": [f"https://www.kaggle.com/datasets/{cfg['kaggle_dataset_handle']}"],
         "modelInstanceType": "ExternalVariant", "externalBaseModelUrl": f"https://huggingface.co/{cfg['base_model']}"},
         indent=2, ensure_ascii=False))
