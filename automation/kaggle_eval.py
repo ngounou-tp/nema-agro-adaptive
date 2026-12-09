@@ -1,7 +1,8 @@
 """Step 2 of the automated release: run the benchmark on a free Kaggle GPU, without opening Kaggle.
 
   push   writes a public notebook (settings baked in) and starts it on a T4 GPU   (old Step 11, items 1-7)
-  wait   polls until it finishes; on failure prints the cause and the fix
+  wait   polls until it finishes; on failure prints the cause and the fix. At GitHub's 6-hour job limit it starts
+         a new run of the workflow (stage = publish) that keeps waiting, so a long Kaggle GPU queue needs nothing from you
   fetch  downloads results/ from the notebook output into results/
 
 The notebook needs no Kaggle secret: the adapter was made public by automation.resolve and the repo is public.
@@ -20,7 +21,7 @@ import tempfile
 import time
 from pathlib import Path
 
-from automation.common import ROOT, env, fail, gh_summary, human_duration, load_state
+from automation.common import ROOT, env, fail, gh_output, gh_summary, human_duration, load_state
 
 INTRO = """# {title}: benchmark (base vs base + 3 examples vs adapted)
 
@@ -223,17 +224,22 @@ def wait():
     st = load_state()
     a = api()
     deadline = time.time() + int(env("WAIT_MIN", "345")) * 60
-    t0, last = time.time(), ""
+    t0, last, errors = time.time(), "", 0
     while time.time() < deadline:
         try:
             s, msg = status(a, st["kernel_id"])
-        except Exception as e:  # transient API error
-            s, msg = "unknown", str(e)
+            errors = 0
+        except Exception as e:  # transient API error, or no such notebook
+            s, msg, errors = "unknown", str(e), errors + 1
+            if errors >= 10:
+                fail(f"Kaggle has not answered about the notebook `{st['kernel_id']}` for 10 minutes ({msg}). If it was "
+                     "never started, run the workflow with **stage = all**.")
         if s != last:
             print(f"[{human_duration(time.time() - t0)}] notebook status: {s} {msg}", flush=True)
             last = s
         if s == "complete":
-            gh_summary(f"Benchmark finished after {human_duration(time.time() - t0)}.")
+            gh_output(ready="true")
+            gh_summary(f"Benchmark finished ({'already done' if time.time() - t0 < 120 else 'after ' + human_duration(time.time() - t0)}).")
             return
         if s in ("error", "cancelrequested", "cancelacknowledged"):
             log = ""
@@ -246,8 +252,56 @@ def wait():
             print(log)
             fail(f"The Kaggle benchmark notebook failed ({s}). {msg}\n\n**Likely fix:** {hint}\n\nNotebook: {st['notebook_url']}")
         time.sleep(60)
+    # GitHub stops a job after 6 hours, Kaggle can queue a GPU notebook for hours: hand over to a new run
+    attempt = int(env("ATTEMPT", "0") or 0)
+    url = dispatch_continuation(attempt) if attempt < MAX_HANDOFFS else None
+    if url:
+        gh_output(ready="false")
+        gh_summary(f"### Benchmark still {last or 'running'} on Kaggle: nothing to do\n\nThis run has reached GitHub's "
+                   f"time limit, so it started a new run of this workflow (**stage = publish**, continuation "
+                   f"{attempt + 1} of {MAX_HANDOFFS}). It keeps waiting for the notebook, then publishes: {url}\n\n"
+                   f"Notebook: {st['notebook_url']}")
+        return
     fail("Still running after the wait limit. Nothing is lost: when the notebook has finished on Kaggle, "
          "run the workflow again with **stage = publish** (it reuses this notebook's results).")
+
+
+MAX_HANDOFFS = 3  # about 17 more hours of waiting; Kaggle stops a notebook after 12 hours of running anyway
+
+
+def workflow_file(workflow_ref: str) -> str:
+    """'owner/repo/.github/workflows/release.yml@refs/heads/main' -> 'release.yml'."""
+    return workflow_ref.split("@", 1)[0].rsplit("/", 1)[-1] or "release.yml"
+
+
+def continuation_inputs(environ, attempt: int) -> dict:
+    """Same choices as this run, but stage = publish (the notebook is already started) and the next attempt number."""
+    get = lambda k, d="": (environ.get(k) or d).strip()  # noqa: E731
+    return {"stage": "publish", "project": get("PROJECT", "agro"), "winrate": get("WINRATE"),
+            "base_model": get("BASE_MODEL"), "gpu_budget_min": get("GPU_BUDGET_MIN", "180"),
+            "force_publish": get("FORCE_PUBLISH", "false") or "false", "attempt": str(attempt + 1)}
+
+
+def dispatch_continuation(attempt: int) -> str | None:
+    """Start the next run through the GitHub API; returns its Actions page, or None if GitHub refused."""
+    import urllib.request
+    repo, token = env("GITHUB_REPOSITORY"), env("GITHUB_TOKEN")
+    if not (repo and token):
+        return None
+    wf = workflow_file(env("GITHUB_WORKFLOW_REF"))
+    body = json.dumps({"ref": env("GITHUB_REF_NAME", "main"), "inputs": continuation_inputs(os.environ, attempt)}).encode()
+    req = urllib.request.Request(f"https://api.github.com/repos/{repo}/actions/workflows/{wf}/dispatches", data=body,
+                                 method="POST", headers={"Authorization": f"Bearer {token}",
+                                                         "Accept": "application/vnd.github+json",
+                                                         "X-GitHub-Api-Version": "2022-11-28"})
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            if r.status not in (200, 201, 204):
+                return None
+    except Exception as e:
+        print(f"::warning::could not start the continuation run: {e}")
+        return None
+    return f"https://github.com/{repo}/actions/workflows/{wf}"
 
 
 def fetch():

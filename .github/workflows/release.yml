@@ -34,9 +34,14 @@ on:
         description: "Publish even if the automatic benchmark checks fail (read reports/<project>_review.md first)"
         type: boolean
         default: false
+      attempt:
+        description: "Leave 0 (set by the workflow itself when it continues waiting for Kaggle in a new run)"
+        required: false
+        default: "0"
 
 permissions:
   contents: write
+  actions: write   # to start its own continuation run when Kaggle takes longer than GitHub's 6-hour job limit
 
 concurrency:
   group: release-${{ inputs.project }}
@@ -53,6 +58,8 @@ env:
   BASE_MODEL: ${{ inputs.base_model }}
   GPU_BUDGET_MIN: ${{ inputs.gpu_budget_min }}
   FORCE_PUBLISH: ${{ inputs.force_publish }}
+  ATTEMPT: ${{ inputs.attempt }}
+  GITHUB_TOKEN: ${{ github.token }}
   PYTHONUNBUFFERED: "1"
 
 jobs:
@@ -60,7 +67,7 @@ jobs:
     name: Benchmark on Kaggle GPU (Step 11)
     if: inputs.stage == 'all'
     runs-on: ubuntu-latest
-    timeout-minutes: 360
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -70,7 +77,26 @@ jobs:
         run: python -m automation.resolve
       - name: Start the public Kaggle notebook on a T4 GPU
         run: python -m automation.kaggle_eval push
-      - name: Wait for it (1-3 hours)
+
+  await:
+    # Waits for the Kaggle notebook (GPU queue + 1-3 hours of running). At GitHub's 6-hour limit it starts a new run
+    # of this workflow with stage = publish, which waits on: you never have to come back and re-run anything.
+    name: Wait for the Kaggle benchmark
+    needs: benchmark
+    if: ${{ !cancelled() && (needs.benchmark.result == 'success' || inputs.stage == 'publish') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    outputs:
+      ready: ${{ steps.wait.outputs.ready }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install -q -r requirements.txt kaggle adaption
+      - run: python -m automation.resolve
+      - name: Wait for the notebook (returns at once if it has finished)
+        id: wait
+        env: { WAIT_MIN: "340" }
         run: python -m automation.kaggle_eval wait
 
   gguf:
@@ -124,8 +150,8 @@ jobs:
 
   publish:
     name: Check, cards, publish (Step 12)
-    needs: [benchmark, gguf]   # gguf first, so the model card can link the offline build (it never blocks: continue-on-error)
-    if: ${{ !cancelled() && (needs.benchmark.result == 'success' || inputs.stage == 'publish') }}
+    needs: [await, gguf]   # gguf first, so the model card can link the offline build (it never blocks: continue-on-error)
+    if: ${{ !cancelled() && needs.await.outputs.ready == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:

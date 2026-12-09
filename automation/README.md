@@ -24,6 +24,8 @@ delete that secret to silence the warning.
 
 **Actions -> Release -> Run workflow** (`stage = all`, `project = agro`). Type the win rate only if you did not add
 `ADAPTION_API_KEY`. That's it: about 2-4 hours, mostly Kaggle GPU time. The run's summary page tells you what happened.
+If Kaggle keeps the notebook in its GPU queue for hours, the run reaches GitHub's 6-hour job limit and starts a new run
+by itself (`stage = publish`, shown as "continuation 1 of 3"), which keeps waiting and then publishes: nothing to do.
 
 Nothing in the cards waits for you. The training table comes from the Adaption API (each Adaptive Data step of the
 dataset AutoScientist trained on, with its quality grades) and from this repo (analysis, red team). Rows of
