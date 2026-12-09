@@ -215,6 +215,12 @@ jobs:
           sudo apt-get install -y -qq ffmpeg > /dev/null
       - run: bash scripts/build_all.sh
       - run: python -m automation.resolve
+      # A manual `stage = demo` run starts on a fresh runner. Recover the published
+      # benchmark files instead of assuming a prior job's uncommitted workspace.
+      - name: Recover completed benchmark results for promo material
+        run: |
+          python -m automation.kaggle_eval fetch
+          python -m automation.review
       - name: Hugging Face Space (ZeroGPU), smoke test, screenshot
         continue-on-error: true
         run: python -m automation.space

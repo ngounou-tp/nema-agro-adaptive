@@ -19,7 +19,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from automation.common import NAMES, ROOT, gh_summary, load_cfg, load_state, project
+from automation.common import NAMES, ROOT, fail, gh_summary, load_cfg, load_state, project
 
 CSS = """body{margin:0;width:1280px;height:720px;background:#0f1f17;color:#f3f1e8;font-family:'DejaVu Sans',Arial,sans-serif;
 display:flex;flex-direction:column;justify-content:center;padding:0 70px;box-sizing:border-box}
@@ -180,15 +180,22 @@ Paste a message in French, English or Pidgin and compare with the base model sid
 def main():
     p = project()
     cfg, st = load_cfg(p), load_state()
-    review = json.loads((ROOT / "results" / f"{p}_review.json").read_text())
-    meta = json.loads((ROOT / "results" / f"{p}_meta.json").read_text())
+    results = ROOT / "results"
+    required = [results / f"{p}_review.json", results / f"{p}_meta.json", results / f"{p}_results.md"]
+    missing = [f.name for f in required if not f.exists()]
+    if missing:
+        fail("Promotion material needs completed benchmark results, but these files are missing: " + ", ".join(missing) +
+             ". Run the Release workflow with stage = publish first, or use the updated demo job which fetches and reviews "
+             "the completed Kaggle benchmark automatically.")
+    review = json.loads((results / f"{p}_review.json").read_text())
+    meta = json.loads((results / f"{p}_meta.json").read_text())
     lf, df = ROOT / "results" / f"{p}_links.json", ROOT / "results" / f"{p}_demo.json"
     links = json.loads(lf.read_text()) if lf.exists() else {"kaggle_notebook": st.get("notebook_url", "")}
     demo = json.loads(df.read_text()) if df.exists() else {}
     rep = ROOT / "reports"
     rep.mkdir(exist_ok=True)
     pair = review.get("striking_pair") or {}
-    table = (ROOT / "results" / f"{p}_results.md").read_text().split("\n\n")[0]
+    table = (results / f"{p}_results.md").read_text().split("\n\n")[0]
     sub = [f"# {NAMES[p]['title']}: submission pack", "", "## Results", "", table, "",
            f"- Kaggle notebook (public): {links.get('kaggle_notebook', st.get('notebook_url', ''))}",
            f"- Benchmark time: {meta['eval_time']} on {meta['gpu_count']} x {meta['gpu']}, {meta['per_bucket']} examples per task and split",
