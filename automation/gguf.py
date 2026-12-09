@@ -13,6 +13,7 @@ The model card links the offline build automatically once it exists (automation.
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import shutil
 import subprocess
@@ -105,6 +106,34 @@ quantization can lower scores slightly; the Q8_0 file is the closest to the eval
 """
 
 
+def portable_tokenizer_config(conf: dict) -> dict:
+    """tokenizer_config.json readable by the older transformers that llama.cpp's converter installs.
+
+    transformers 5 writes `extra_special_tokens` as a list (4.x expects a name -> token dict and crashes with
+    "'list' object has no attribute 'keys'") and may name the class `TokenizersBackend` (unknown to 4.x).
+    The tokens themselves are unchanged: the list becomes 4.x's `additional_special_tokens`.
+    """
+    out = dict(conf)
+    extra = out.get("extra_special_tokens")
+    if isinstance(extra, list):
+        known = list(out.get("additional_special_tokens") or [])
+        out["additional_special_tokens"] = known + [t for t in extra if t not in known]
+        del out["extra_special_tokens"]
+    if out.get("tokenizer_class") == "TokenizersBackend":
+        out["tokenizer_class"] = "PreTrainedTokenizerFast"
+    return out
+
+
+def _fix_tokenizer_config(folder: Path) -> None:
+    f = folder / "tokenizer_config.json"
+    if f.exists():
+        conf = json.loads(f.read_text(encoding="utf-8"))
+        fixed = portable_tokenizer_config(conf)
+        if fixed != conf:
+            f.write_text(json.dumps(fixed, indent=2, ensure_ascii=False), encoding="utf-8")
+            print("tokenizer_config.json rewritten in the transformers 4 format for llama.cpp's converter")
+
+
 def _free_disk(path: Path) -> int:
     return shutil.disk_usage(path).free
 
@@ -145,6 +174,7 @@ def merge(work: Path) -> None:
     except Exception:
         tok = AutoTokenizer.from_pretrained(base, token=token)
     tok.save_pretrained(work / "merged")
+    _fix_tokenizer_config(work / "merged")
     del model
     cache = Path(os.environ.get("HF_HOME", Path.home() / ".cache" / "huggingface")) / "hub"
     shutil.rmtree(cache, ignore_errors=True)  # the downloaded base is no longer needed: frees its size on disk
@@ -153,6 +183,7 @@ def merge(work: Path) -> None:
 
 def convert(work: Path, llama: Path, python: str) -> None:
     slug = NAMES[project()]["slug"]
+    _fix_tokenizer_config(work / "merged")  # also for a merged folder made by an older version of this script
     for cmd in convert_commands(llama, work, slug, python):
         subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL if "llama-quantize" in cmd[0] else None)
         if cmd[0] == python:

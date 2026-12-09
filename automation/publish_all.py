@@ -77,6 +77,31 @@ def exists(get) -> bool:
         return False
 
 
+def wait_until(check, tries: int = 6, delay: float = 20) -> bool:
+    """Poll `check` (Kaggle needs a moment before a new dataset answers)."""
+    for i in range(tries):
+        if check():
+            return True
+        if i < tries - 1:
+            time.sleep(delay)
+    return False
+
+
+def is_licence_error(e: Exception) -> bool:
+    return "licen" in str(e).lower()
+
+
+def own_dataset_titled(a, title: str) -> str:
+    """owner/slug of your Kaggle dataset with exactly this title, or ""."""
+    try:
+        for d in a.dataset_list(mine=True, search=title) or []:
+            if d is not None and (getattr(d, "title", "") or "").strip() == title:
+                return getattr(d, "ref", "") or ""
+    except Exception as e:
+        print("could not list your Kaggle datasets:", e)
+    return ""
+
+
 def check_resp(r, what):
     err = getattr(r, "error", None) or (r.get("error") if isinstance(r, dict) else None)
     if err:
@@ -94,6 +119,12 @@ def publish_kaggle_dataset(a, p, cfg, rel):
             "isPrivate": False, "licenses": [{"name": cfg.get("data_license_kaggle", "CC-BY-4.0")}],
             "keywords": ["agriculture", "africa", "nlp", "text generation"]}
     found = exists(lambda: a.dataset_status(handle))
+    if not found:  # same title under another address of yours (an earlier release): update that one
+        handle = own_dataset_titled(a, meta["title"]) or handle
+        found = handle != meta["id"]
+        if found:
+            print(f"::warning::Your Kaggle dataset titled {meta['title']!r} is at {handle} (not {meta['id']}): updating it")
+            meta["id"] = handle
     for lic in (meta["licenses"][0]["name"], "other"):  # "other" if Kaggle refuses the exact licence name
         meta["licenses"] = [{"name": lic}]
         (folder / "dataset-metadata.json").write_text(json.dumps(meta, indent=2, ensure_ascii=False))
@@ -104,7 +135,15 @@ def publish_kaggle_dataset(a, p, cfg, rel):
                 check_resp(a.dataset_create_new(str(folder), public=True, quiet=True), "dataset create")
             break
         except Exception as e:
-            if lic == "other":
+            # a create that timed out (HTTP 499/5xx) is often done anyway: then a retry only hits "title already in use"
+            if not found and wait_until(lambda: exists(lambda: a.dataset_status(handle))):
+                print(f"Kaggle answered {e} but the dataset {handle} was created; continuing")
+                break
+            if "already in use" in str(e).lower():
+                fail(f"Kaggle says the title {meta['title']!r} is taken, but no dataset of yours with it answers at "
+                     f"{handle}. Open kaggle.com -> your profile -> Datasets: if it is there under another name, delete "
+                     "it (or rename it), then run again with stage = publish.")
+            if lic == "other" or not is_licence_error(e):
                 raise
             print(f"Kaggle refused licence {lic!r} ({e}); retrying as 'other' (licence stated in the description)")
     # title/subtitle/description/visibility also on updates (create_version does not touch them)

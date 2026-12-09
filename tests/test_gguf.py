@@ -1,7 +1,7 @@
 import unittest
 from pathlib import Path
 
-from automation.gguf import QUANTS, convert_commands, gguf_name, readme, resource_problems
+from automation.gguf import QUANTS, convert_commands, gguf_name, portable_tokenizer_config, readme, resource_problems
 from src.make_cards import gguf_line
 
 GB = 10 ** 9
@@ -31,6 +31,22 @@ class ConvertTests(unittest.TestCase):
         self.assertIn("bf16", cmds[0])
         self.assertEqual([c[-1] for c in cmds[1:]], list(QUANTS))
         self.assertTrue(all(c[1] == str(Path("/w/nema-agro-bf16.gguf")) for c in cmds[1:]))
+
+
+class TokenizerConfigTests(unittest.TestCase):
+    def test_transformers5_list_becomes_additional_special_tokens(self):
+        conf = {"extra_special_tokens": ["<|im_start|>", "<|im_end|>"], "additional_special_tokens": ["<|im_end|>"],
+                "tokenizer_class": "TokenizersBackend", "chat_template": "{{ x }}"}
+        out = portable_tokenizer_config(conf)
+        self.assertNotIn("extra_special_tokens", out)
+        self.assertEqual(out["additional_special_tokens"], ["<|im_end|>", "<|im_start|>"])
+        self.assertEqual(out["tokenizer_class"], "PreTrainedTokenizerFast")
+        self.assertEqual(out["chat_template"], "{{ x }}")
+        self.assertIn("extra_special_tokens", conf)  # input left untouched
+
+    def test_transformers4_config_is_unchanged(self):
+        conf = {"extra_special_tokens": {"image_token": "<img>"}, "tokenizer_class": "Qwen2Tokenizer"}
+        self.assertEqual(portable_tokenizer_config(conf), conf)
 
 
 class ReadmeTests(unittest.TestCase):
