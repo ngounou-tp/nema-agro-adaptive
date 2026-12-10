@@ -70,14 +70,12 @@ def run(project, task, user_input, context, compare):
     if context.strip():
         prompt = f"Context:\n{context.strip()}\n\n{prompt}"
     msgs = [{"role": "user", "content": prompt}]
-    try:
-        text = tok.apply_chat_template(msgs, tokenize=False, add_generation_prompt=True, enable_thinking=False)
-    except TypeError:
-        text = tok.apply_chat_template(msgs, tokenize=False, add_generation_prompt=True)
+    # as in training: no empty <think></think> block before the answer (see src/eval/run_eval.py render())
+    text = tok.apply_chat_template(msgs, tokenize=False, add_generation_prompt=True)
     ids = tok(text, return_tensors="pt").to(model.device)
 
     def gen():
-        out = model.generate(**ids, max_new_tokens=700, do_sample=False, pad_token_id=tok.eos_token_id)
+        out = model.generate(**ids, max_new_tokens=1300, do_sample=False, pad_token_id=tok.eos_token_id)
         return re.sub(r"<think>.*?</think>", "", tok.decode(out[0][ids["input_ids"].shape[1]:], skip_special_tokens=True), flags=re.S).strip()
 
     model.set_adapter(project)

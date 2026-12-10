@@ -147,6 +147,25 @@ def copy_weights_from_adaption(client, run, repo_id: str, api) -> None:
         print("adapter uploaded to", repo_id)
 
 
+def adapter_has_run(api, repo_id: str, run_id: str) -> bool:
+    """True when the adapter repo already holds the weights of AutoScientist run `run_id` (copy_weights_from_adaption
+    names the run in its commit message)."""
+    try:
+        return any(run_id in (c.title or "") for c in api.list_repo_commits(repo_id))
+    except Exception as e:
+        print("could not read the adapter's history:", e)
+        return True  # unknown: keep what is published rather than overwrite it blindly
+
+
+def needs_copy(repo_exists: bool, chosen_run_id: str, has_run) -> bool:
+    """Copy the weights when the adapter is not on Hugging Face, or when a run was chosen explicitly (the Train
+    workflow saves its run in the config; ADAPTION_RUN_ID) and the adapter does not hold it yet. `has_run` is only
+    called when needed (it reads the repo's history)."""
+    if not repo_exists:
+        return True
+    return bool(chosen_run_id) and not has_run()
+
+
 def published_gguf(api, repo: str) -> str:
     """`repo` when the release workflow's gguf job has already put GGUF files there, else "" (no link in the card)."""
     try:
@@ -204,12 +223,14 @@ def main():
     hf_user = api.whoami()["name"]
 
     client = adaption_client()
-    run = find_run(client, env("ADAPTION_RUN_ID"))
+    chosen = env("ADAPTION_RUN_ID") or (cfg.get("adaption_run_id") or "")  # the Train workflow saves its run there
+    run = find_run(client, chosen)
 
     # repos: keep a name you set yourself in the config, otherwise use the standard names
     adapter = cfg.get("hf_model_repo", "")
     adapter = f"{hf_user}/{names['slug']}-lora" if is_placeholder(adapter) else adapter
-    if not api.repo_exists(adapter):
+    if needs_copy(api.repo_exists(adapter), getattr(run, "id", "") if chosen else "",
+                  lambda: adapter_has_run(api, adapter, run.id)):
         copy_weights_from_adaption(client, run, adapter, api)
     api.update_repo_settings(adapter, private=False)  # the GPU notebook loads it without a token; it is published anyway
 
@@ -222,10 +243,13 @@ def main():
     base = resolve_base(api, [env("BASE_MODEL"), cfg.get("base_model"), getattr(run, "model", None),
                               adapter_cfg.get("base_model_name_or_path")])
 
-    winrate = env("WINRATE") or ("" if is_placeholder(cfg.get("autoscientist_winrate")) else cfg["autoscientist_winrate"])
+    # the run's own figure first: a value saved in the config may belong to an earlier run
+    winrate = env("WINRATE")
     if not winrate and run is not None and run.best_win_rate is not None:
         w = run.best_win_rate * 100 if run.best_win_rate <= 1 else run.best_win_rate
         winrate = f"{w:.0f}%"
+    if not winrate and not is_placeholder(cfg.get("autoscientist_winrate")):
+        winrate = cfg["autoscientist_winrate"]
 
     hf_lic, kaggle_lic, lic_problems = dataset_licence(cfg.get("sources", []))
     kernel_slug = f"{names['slug']}-eval"
@@ -255,7 +279,9 @@ def main():
             bits.append("best hyperparameters: " + ", ".join(hpb))
         auto_row = "; ".join(bits) + f" (run {run.id})"
         steps = [r for r in cfg.get("training_steps", []) if r[0] != "Adaptive Data log"]  # old single-row format
-        steps = [[r[0], r[1], auto_row] if r[0].lower().startswith("autoscientist") and is_placeholder(r[2]) else r
+        # replace a placeholder, or a row this script wrote for an earlier run ("... (run <id>)"); keep your own text
+        steps = [[r[0], r[1], auto_row] if r[0].lower().startswith("autoscientist")
+                 and (is_placeholder(r[2]) or re.search(r"\(run [^)\s]+\)$", str(r[2]))) else r
                  for r in steps]
         cfg["training_steps"] = merge_evidence(steps, lineage_rows(dataset_lineage(client, run.dataset_id)))
 

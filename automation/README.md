@@ -34,6 +34,22 @@ dataset AutoScientist trained on, with its quality grades) and from this repo (a
 (e.g. documents you gave to Forge, with their licence), then run again with `stage = publish` (10 minutes, no GPU).
 The run stops at **"Your part"** only when the win rate is missing or a source licence forbids republishing.
 
+## Training again on AutoScientist (workflow "Train")
+
+**Actions -> Train -> Run workflow**: first with `stage = plan` (free: builds the training file and shows what would
+be sent), then with `stage = launch` (**uses Adaption credits**). It uploads `data/build/agro/adaption_seed.jsonl`,
+trains, waits (continuing in a new run at GitHub's 6-hour limit), saves the run id in `configs/project_agro.json`
+and starts **Release** (`stage = all`), which copies the new adapter to Hugging Face, benchmarks it and republishes.
+Starting it twice with the same training file does not train twice (tick `force_retrain` for that).
+
+What the training file now contains, and why (from the first benchmark):
+- the arithmetic tasks' answers start with their worked steps in a `<think>` block (`src/generators/reasoning.py`);
+  the JSON after it is unchanged, the scorer removes the block, and the test set keeps plain JSON answers;
+- extra rows **for training only**, added after the train/test split (`train_only` in `src/build_dataset.py`):
+  more unit-price / ledger / traceability practice, and pesticide questions in many wordings
+  (`src/generators/gen_agro_safety_hard.py`, written separately from the red team so it stays a fair test);
+- launch settings: learning rate 1e-4 (the first run had 1e-5), loss on the answers only, up to 3 iterations.
+
 ## What each stage does
 
 | Job | Old playbook step | Script |

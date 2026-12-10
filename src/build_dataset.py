@@ -25,6 +25,7 @@ import json
 from collections import Counter, defaultdict
 
 from src.common import BUILD, ROOT, full_prompt, norm_text, read_jsonl, write_jsonl
+from src.generators.reasoning import with_steps
 
 PROJECTS = {
     "agro": {
@@ -36,6 +37,8 @@ PROJECTS = {
         "cap_per_task": 1200,
         # test-only files: added to test.jsonl AFTER the split, so the training files never change because of them
         "test_only": {"gen_agro_redteam.jsonl": "test_redteam"},
+        # train-only files: added to train.jsonl AFTER the split (never to the test set). Optional: skipped if absent.
+        "train_only": ["gen_agro_calc_extra.jsonl", "gen_agro_safety_hard.jsonl"],
     },
 }
 
@@ -90,7 +93,30 @@ def load_manual_listings(path):
 
 def to_adaption_row(ex):
     # "prompt" already contains the context (see common.full_prompt), so map only prompt -> completion in Adaption.
-    return {"prompt": full_prompt(ex), "completion": ex["completion"], "task": ex["task"], "lang": ex["lang"]}
+    # Training answers for the arithmetic tasks carry their worked steps in a <think> block (src/generators/reasoning.py);
+    # the JSON after it is the gold answer unchanged. Only training rows pass through here: the test set stays plain.
+    return {"prompt": full_prompt(ex), "completion": with_steps(ex), "task": ex["task"], "lang": ex["lang"]}
+
+
+def add_train_only(train, test, files, cfg):
+    """Extra training rows (more arithmetic, harder safety questions) appended AFTER the split, so the frozen test set
+    never changes because of them. A row is skipped if its prompt is in the test set or it belongs to a held-out
+    (OOD) template or town: the benchmark must stay unseen."""
+    blocked = {norm_text(r["context"] + " || " + r["prompt"]) for r in test + train}
+    added = 0
+    for name in files:
+        path = BUILD / name
+        if not path.exists():
+            raise SystemExit(f"missing {path}: run the generators first (scripts/build_all.sh)")
+        for r in read_jsonl(path):
+            key = norm_text(r["context"] + " || " + r["prompt"])
+            if key in blocked or is_ood(r, cfg):
+                continue
+            blocked.add(key)
+            r["split"] = "train"
+            train.append(r)
+            added += 1
+    return added
 
 
 def main(project: str, test_share: float, seed: int):
@@ -160,6 +186,10 @@ def main(project: str, test_share: float, seed: int):
             if norm_text(r["context"] + " || " + r["prompt"]) not in test_keys:
                 r["split"] = split
                 test.append(r)
+
+    extra = [n for n in cfg.get("train_only", []) if (BUILD / n).exists()]
+    if extra:
+        print(f"added {add_train_only(train, test, extra, cfg)} train-only rows from {', '.join(extra)}")
 
     # leakage check: no test prompt may also appear in train
     train_keys = {norm_text(r["context"] + " || " + r["prompt"]) for r in train}

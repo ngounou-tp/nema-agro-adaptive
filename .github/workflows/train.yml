@@ -1,0 +1,92 @@
+# Second AutoScientist training run on the improved training file. github.com -> Actions -> "Train" -> Run workflow.
+#   plan   = free: builds the training file, checks the model, shows what would be launched (start here)
+#   launch = SPENDS ADAPTION CREDITS: uploads the file, trains, waits; when it succeeds, starts "Release" (stage all)
+#   wait   = keep waiting for the run already started (the workflow starts this itself at GitHub's 6-hour limit)
+# Secret: ADAPTION_API_KEY. Details: automation/train.py.
+name: Train
+
+on:
+  workflow_dispatch:
+    inputs:
+      stage:
+        description: "plan = free check | launch = train (uses Adaption credits) | wait = keep waiting for the started run"
+        type: choice
+        options: [plan, launch, wait]
+        default: plan
+      project:
+        description: "Which model"
+        type: choice
+        options: [agro]
+        default: agro
+      model:
+        description: "AutoScientist base model (empty = the one in configs, else Qwen/Qwen3-4B-Base)"
+        required: false
+        default: ""
+      learning_rate:
+        description: "LoRA learning rate (the first run used 1e-5 and was undertrained)"
+        required: false
+        default: "1e-4"
+      epochs:
+        description: "Passes over the training file"
+        required: false
+        default: "3"
+      max_iterations:
+        description: "AutoScientist iterations (each one is a training run; more = more credits)"
+        required: false
+        default: "3"
+      then_release:
+        description: "When training succeeds, start the Release workflow (benchmark + republish)"
+        type: boolean
+        default: true
+      force_retrain:
+        description: "Train again even if this exact training file was already trained"
+        type: boolean
+        default: false
+      run_id:
+        description: "Leave empty (set by the workflow itself when it continues waiting in a new run)"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+  actions: write   # to start Release when training ends, and its own continuation at the 6-hour limit
+
+concurrency:
+  group: train-${{ inputs.project }}
+  cancel-in-progress: false
+
+env:
+  PROJECT: ${{ inputs.project }}
+  ADAPTION_API_KEY: ${{ secrets.ADAPTION_API_KEY }}
+  TRAIN_MODEL: ${{ inputs.model }}
+  LEARNING_RATE: ${{ inputs.learning_rate }}
+  EPOCHS: ${{ inputs.epochs }}
+  MAX_ITERATIONS: ${{ inputs.max_iterations }}
+  THEN_RELEASE: ${{ inputs.then_release }}
+  FORCE_RETRAIN: ${{ inputs.force_retrain }}
+  RUN_ID: ${{ inputs.run_id }}
+  GITHUB_TOKEN: ${{ github.token }}
+  PYTHONUNBUFFERED: "1"
+
+jobs:
+  train:
+    name: AutoScientist (${{ inputs.stage }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install -q -r requirements.txt adaption
+      - name: Build the training file (worked steps, train-only rows, leakage check)
+        run: bash scripts/build_all.sh
+      - name: AutoScientist ${{ inputs.stage }}
+        id: train
+        run: python -m automation.train ${{ inputs.stage }}
+      - name: Save the run id in the repo
+        if: always() && inputs.stage != 'plan'
+        run: >-
+          bash scripts/save_to_repo.sh "train(${PROJECT}): AutoScientist run" configs/project_${PROJECT}.json
+      - name: Start Release (copy the new adapter, benchmark, republish)
+        if: steps.train.outputs.state == 'succeeded' && inputs.then_release
+        run: python -m automation.train release

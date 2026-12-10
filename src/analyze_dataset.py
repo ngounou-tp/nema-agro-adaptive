@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 from collections import Counter, defaultdict
 from pathlib import Path
 from statistics import median
@@ -31,8 +32,10 @@ DECISION_NAMES = {"label_dose": "label dose", "refuse_unsafe": "refuse (unsafe)"
 
 
 def _gold(r):
+    # training answers of the arithmetic tasks start with worked steps in a <think> block: the gold is the JSON after it
+    text = re.sub(r"<think>.*?</think>", "", r.get("completion") or "", flags=re.S).strip()
     try:
-        g = json.loads(r.get("completion") or "")
+        g = json.loads(text)
     except ValueError:
         return {}
     return g if isinstance(g, dict) else {}

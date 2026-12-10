@@ -1,7 +1,7 @@
 """Generate answers on the frozen test set with the BASE model and with the ADAPTED model (base + your LoRA adapter).
 
-Designed for a free Kaggle notebook GPU (T4 16 GB): the base is loaded once in 4-bit, and the adapter is switched
-off for the baseline run, so both runs use exactly the same weights, prompts and decoding.
+Designed for a free Kaggle notebook GPU (T4 16 GB): the base is loaded once (fp16 when it fits, else 4-bit), and the
+adapter is switched off for the baseline run, so both runs use exactly the same weights, prompts and decoding.
 
 Run (in the Kaggle notebook, see notebooks/kaggle_eval.ipynb):
     python -m src.eval.run_eval --test data/build/agro/test.jsonl --adapter <your-hf-user>/nema-agro-lora \
@@ -22,7 +22,9 @@ from pathlib import Path
 
 from src.common import full_prompt, read_jsonl
 
-MAX_NEW = {"agro_coop_ledger": 900, "agro_listing_extract": 260, "agro_trace_record": 260, "agro_unit_price": 160,
+# Answers to the arithmetic tasks start with worked steps in a <think> block (src/generators/reasoning.py), which
+# clean() removes before scoring: the limits leave room for them.
+MAX_NEW = {"agro_coop_ledger": 1300, "agro_listing_extract": 260, "agro_trace_record": 400, "agro_unit_price": 400,
            "agro_symptom_triage": 260, "agro_input_safety": 260}
 
 
@@ -54,14 +56,37 @@ def resolve_base(adapter: str, override: str | None) -> str:
     return base
 
 
+def choose_precision(model_bytes: int, gpu_bytes: int, forced: str = "") -> str:
+    """'fp16' (the precision the adapter was trained for, and faster on a T4) when the GPUs hold the weights with room
+    for long prompts (3x the weights), else '4bit'. EVAL_PRECISION=fp16|4bit forces one."""
+    if forced in ("fp16", "4bit"):
+        return forced
+    return "fp16" if model_bytes and gpu_bytes >= 3 * model_bytes else "4bit"
+
+
+def _weights_bytes(base_id: str) -> int:
+    try:
+        from huggingface_hub import HfApi
+        info = HfApi(token=os.environ.get("HF_TOKEN")).model_info(base_id, files_metadata=True)
+        return sum(s.size or 0 for s in info.siblings if s.rfilename.endswith(".safetensors"))
+    except Exception:
+        return 0  # unknown size: 4-bit, the safe choice
+
+
 def load(base_id: str, adapter: str):
     import torch
     from peft import PeftModel
     from transformers import AutoModelForCausalLM, AutoTokenizer, BitsAndBytesConfig
 
-    bnb = BitsAndBytesConfig(load_in_4bit=True, bnb_4bit_quant_type="nf4", bnb_4bit_compute_dtype=torch.float16,
-                             bnb_4bit_use_double_quant=True)
-    kw = dict(quantization_config=bnb, device_map="auto", token=os.environ.get("HF_TOKEN"))
+    gpu = sum(torch.cuda.get_device_properties(i).total_memory for i in range(torch.cuda.device_count()))
+    prec = choose_precision(_weights_bytes(base_id), gpu, os.environ.get("EVAL_PRECISION", ""))
+    print(f"loading {base_id} in {prec}")
+    kw = dict(device_map="auto", token=os.environ.get("HF_TOKEN"))
+    if prec == "fp16":
+        kw["torch_dtype"] = torch.float16
+    else:
+        kw["quantization_config"] = BitsAndBytesConfig(load_in_4bit=True, bnb_4bit_quant_type="nf4",
+                                                       bnb_4bit_compute_dtype=torch.float16, bnb_4bit_use_double_quant=True)
     try:
         model = AutoModelForCausalLM.from_pretrained(base_id, **kw)
     except (ValueError, KeyError):
@@ -81,11 +106,11 @@ def load(base_id: str, adapter: str):
 
 
 def render(tok, text: str) -> str:
-    msgs = [{"role": "user", "content": text}]
-    try:  # Qwen3-style templates: turn off the "thinking" block so answers are comparable
-        return tok.apply_chat_template(msgs, tokenize=False, add_generation_prompt=True, enable_thinking=False)
-    except TypeError:
-        return tok.apply_chat_template(msgs, tokenize=False, add_generation_prompt=True)
+    """The prompt exactly as in training: AutoScientist trains on chat rows whose answer follows
+    '<|im_start|>assistant\\n' directly. Passing enable_thinking=False would insert an empty '<think></think>' block
+    the model never saw in training (measured: it then drifts back to the base model's chatty answers).
+    A model trained with reasoning traces writes its own <think> block; clean() removes it before scoring."""
+    return tok.apply_chat_template([{"role": "user", "content": text}], tokenize=False, add_generation_prompt=True)
 
 
 def clean(text: str) -> str:

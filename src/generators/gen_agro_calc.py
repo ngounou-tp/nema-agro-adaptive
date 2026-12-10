@@ -103,8 +103,10 @@ def unit_price_example(rng, lex, wfp, lang):
         ref = int(round(rng.uniform(lo, hi) / 5.0)) * 5
         market = rng.choice(sum(lex["places"].values(), []))
         ref_txt = f"{pid}: {ref} XAF/kg (example reference, {market})"
-    # sometimes the table lacks the unit -> answer must be nulls (teaches the model not to guess)
-    missing = rng.random() < 0.08
+    # sometimes the table lacks the unit -> answer must be nulls (teaches the model not to guess). Only for units
+    # whose weight the table alone gives (bucket, crate...): "2 kg" or "sacs de 100 kg" state it in the message, and a
+    # null there would teach the model to ignore what it reads. (The draw happens either way: same random sequence.)
+    missing = rng.random() < 0.08 and lex["units"][unit_id]["kg"] is None
     table_units = {u: k for u, k in conversions[pid].items() if not (missing and u == unit_id)}
     conv = "; ".join(f"1 {u} of {pid} = {k} kg" for u, k in table_units.items()) or "(no conversion listed)"
     context = f"Conversion table (cooperative reference): {conv}.\nReference prices: {ref_txt}."
@@ -123,7 +125,8 @@ def unit_price_example(rng, lex, wfp, lang):
         gold = {"quantity_kg": qty * kg_per, "price_per_kg": ppk, "total_price": per_unit * qty,
                 "reference_price_per_kg": ref, "difference_pct": round((ppk - ref) / ref * 100, 1)}
     return make_example("agro_unit_price", lang, f"unit_{lang}", f"{UNIT_INSTR}\nQuestion: {q}", dumps_gold(gold),
-                        context=context, meta={"gold": gold, "missing_unit": missing})
+                        context=context, meta={"gold": gold, "missing_unit": missing, "qty": qty, "kg_per": kg_per,
+                                               "per_unit": per_unit, "unit": unit_id})
 
 
 # ---------------------------------------------------------------- cooperative ledger
@@ -142,7 +145,7 @@ def ledger_example(rng, lex, lang):
     bag_kg = {"cocoa": 65, "coffee": 60, "maize": 100, "beans": 100, "groundnut": 50, "soybean": 100, "rice": 50}[pid]
     members = rng.sample(NAMES, rng.randint(3, 6))
     day0 = random_date(rng, date(2026, 1, 10), date(2026, 12, 10))
-    entries, lines = [], []
+    entries, lines, bag_counts = [], [], []
     for _ in range(rng.randint(4, 9)):
         m = rng.choice(members)
         d = day0 + timedelta(days=rng.randint(0, 6))
@@ -151,8 +154,10 @@ def ledger_example(rng, lex, lang):
             kg = bags * bag_kg
             amount_txt = {"fr": f"{bags} sac(s)", "en": f"{bags} bag(s)", "pcm": f"{bags} bag"}[lang]
         else:
+            bags = None
             kg = rng.randint(15, 400)
             amount_txt = f"{kg} kg"
+        bag_counts.append(bags)
         entries.append({"member": m, "product": pid, "quantity_kg": kg, "date": d.isoformat()})
         lines.append({
             "fr": f"- {d.strftime('%d/%m')} : {m} a livré {amount_txt}",
@@ -169,7 +174,8 @@ def ledger_example(rng, lex, lang):
         totals[e["member"]] = totals.get(e["member"], 0) + e["quantity_kg"]
     gold = {"entries": entries, "totals_kg": totals}
     prompt = f"{LEDGER_INSTR}\nNotes:\n{header}\n" + "\n".join(lines)
-    return make_example("agro_coop_ledger", lang, f"ledger_{lang}", prompt, dumps_gold(gold), meta={"gold": gold})
+    return make_example("agro_coop_ledger", lang, f"ledger_{lang}", prompt, dumps_gold(gold),
+                        meta={"gold": gold, "bag_kg": bag_kg, "bags": bag_counts})
 
 
 # ---------------------------------------------------------------- traceability record

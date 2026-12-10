@@ -42,19 +42,29 @@ REPO = {repo_url!r}
 COMMIT = {sha!r}
 BUDGET_MIN = {budget}          # minutes of GPU time this notebook may use in total
 CANDIDATES = (40, 25, 15)      # examples per (task, split), largest that fits the budget
-FEWSHOT = 3"""
+FEWSHOT = 3
+START_BATCH = {start_batch}    # halved automatically if the GPU runs out of memory"""
 
 SETUP = """import json, os, shutil, subprocess, sys, time
 from pathlib import Path
 T0 = time.time()
+# quiet logs: no download bars, no "unauthenticated requests" notice (the repos are public), less GPU fragmentation
+os.environ.update(HF_HUB_DISABLE_PROGRESS_BARS='1', HF_HUB_VERBOSITY='error', TRANSFORMERS_VERBOSITY='error',
+                  PYTORCH_CUDA_ALLOC_CONF='expandable_segments:True')
 os.chdir('/kaggle/working')
 if Path('kit').exists():
     shutil.rmtree('kit')
 subprocess.run(['git', 'clone', '-q', REPO, 'kit'], check=True)
 os.chdir('kit')
 subprocess.run(['git', 'checkout', '-q', COMMIT], check=True)
-subprocess.run([sys.executable, '-m', 'pip', 'install', '-q', '-U', 'transformers', 'peft', 'bitsandbytes', 'accelerate',
-                'huggingface_hub'], check=True)
+# pip lists conflicts with Kaggle's preinstalled packages (litellm, gradio...) that this notebook does not use:
+# show its output only if the install itself fails
+pip = subprocess.run([sys.executable, '-m', 'pip', 'install', '-q', '-U', 'transformers', 'peft', 'bitsandbytes',
+                      'accelerate', 'huggingface_hub'], capture_output=True, text=True)
+if pip.returncode:
+    print(pip.stdout[-3000:], pip.stderr[-3000:])
+    raise SystemExit('pip install failed')
+print('libraries installed')
 subprocess.run(['bash', 'scripts/build_all.sh'], check=True, stdout=subprocess.DEVNULL)
 import torch
 assert torch.cuda.is_available(), 'No GPU in this session: Kaggle GPU quota used up for the week, or the accelerator was not granted.'
@@ -77,26 +87,31 @@ def n_rows(per_bucket):
     return len(sample(ALL, per_bucket))
 
 def run_eval(per_bucket, out, batch):
-    \"\"\"Runs src.eval.run_eval; on CUDA out-of-memory retries with half the batch size.\"\"\"
+    \"\"\"Runs src.eval.run_eval; on CUDA out-of-memory retries with half the batch size.
+    Progress lines are shown live; an error traceback is held back and shown only if it is not a handled retry.\"\"\"
     while True:
         cmd = [sys.executable, '-m', 'src.eval.run_eval', '--test', test_file, '--adapter', ADAPTER, '--base', BASE,
                '--out', out, '--per-bucket', str(per_bucket), '--batch-size', str(batch), '--fewshot', str(FEWSHOT)]
         p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-        tail = []
+        tail, in_error = [], False
         for line in p.stdout:
-            print(line, end='')
+            in_error = in_error or line.startswith('Traceback')
+            if not in_error:
+                print(line, end='')
             tail = (tail + [line])[-200:]
         if p.wait() == 0:
             return batch
         text = ''.join(tail).lower()
         if 'out of memory' in text and batch > 1:
             batch //= 2
-            print(f'\\n*** CUDA out of memory: retrying with batch size {batch} ***\\n')
+            print(f'(GPU memory full with this batch size: continuing with batch size {batch})')
             continue
-        raise RuntimeError('run_eval failed:\\n' + ''.join(tail[-40:]))
+        print(''.join(tail[-60:]))
+        raise RuntimeError('run_eval failed (log above)')
 
 os.makedirs('results/trial', exist_ok=True)
-batch = run_eval(5, f'results/trial/{PROJECT}', 8)
+# batch 2 fits a 4B model on a 16 GB T4 with the long 3-shot prompts (batch 8 and 4 ran out of memory on 2026-12-09)
+batch = run_eval(5, f'results/trial/{PROJECT}', START_BATCH)
 trial = json.load(open(f'results/trial/{PROJECT}_timing.json'))
 left = BUDGET_MIN * 60 - (time.time() - T0)
 per_row = trial['gen_s'] / max(trial['rows'], 1)
@@ -138,13 +153,24 @@ def code(s):
     return {"cell_type": "code", "metadata": {}, "execution_count": None, "outputs": [], "source": s}
 
 
+def start_batch(base: str) -> int:
+    """First batch size to try on a 16 GB T4 (the 3-shot prompts are long): measured, 8 and 4 ran out of memory
+    with a 4B model. Smaller models start higher; out-of-memory still halves it automatically."""
+    import re
+    m = re.search(r"(\d+(?:\.\d+)?)\s*[bB]\b", base.split("/")[-1].replace("-", " "))
+    size = float(m.group(1)) if m else 4.0
+    return 8 if size <= 1.5 else 4 if size < 4 else 2
+
+
 def notebook(st: dict, sha: str, budget: int) -> dict:
     repo = env("GITHUB_REPOSITORY", "ngounou-tp/nema-agro-adaptive")
     v = dict(title=st["kernel_title"], repo=repo, repo_url=f"https://github.com/{repo}", sha=sha, base=st["base"],
-             adapter=st["adapter"], project=st["project"], budget=budget)
+             adapter=st["adapter"], project=st["project"], budget=budget, start_batch=start_batch(st["base"]))
     cells = [md(INTRO.format(**v)), code(PARAMS.format(**v)), md("## Setup: exact commit, GPU check, test set"),
              code(SETUP), md("## Benchmark (trial run to size the full run, then full run and scoring)"), code(EVAL),
              md("## Results"), code(SHOW), code(SAVE)]
+    for i, c in enumerate(cells):  # nbformat 4.5 wants an id on every cell (Kaggle warns otherwise)
+        c["id"] = f"cell-{i}"
     return {"cells": cells, "nbformat": 4, "nbformat_minor": 5,
             "metadata": {"kernelspec": {"display_name": "Python 3", "language": "python", "name": "python3"},
                          "language_info": {"name": "python"}}}
