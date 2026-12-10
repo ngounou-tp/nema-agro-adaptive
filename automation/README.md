@@ -48,6 +48,13 @@ What the training file now contains, and why (from the first benchmark):
 - extra rows **for training only**, added after the train/test split (`train_only` in `src/build_dataset.py`):
   more unit-price / ledger / traceability practice, and pesticide questions in many wordings
   (`src/generators/gen_agro_safety_hard.py`, written separately from the red team so it stays a fair test);
+- **all the previous data**, so the new file is never smaller or less varied: the 2,147 rows AutoScientist run 1
+  trained on (`data/seeds/agro_previous_training.jsonl`) and every usable row of the augmented Adaptive Data dataset
+  on your Adaption account (31,000+ rows; the largest dataset there, or the id you type in `previous_dataset_id`).
+  Rows are left out only when they are in the test set, name a held-out town, or carry a damaged label; their
+  arithmetic answers get worked steps too. The run stops before spending anything if the result has fewer rows than
+  the previous data in total, per task, per language or per task + language (`src/previous_data.py`), or if the
+  augmented dataset found has fewer than `min_previous_rows` (31000) rows. The plan's summary lists your datasets;
 - launch settings: learning rate 1e-4 (the first run had 1e-5), loss on the answers only, up to 3 iterations.
 
 ## What each stage does

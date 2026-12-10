@@ -39,6 +39,8 @@ PROJECTS = {
         "test_only": {"gen_agro_redteam.jsonl": "test_redteam"},
         # train-only files: added to train.jsonl AFTER the split (never to the test set). Optional: skipped if absent.
         "train_only": ["gen_agro_calc_extra.jsonl", "gen_agro_safety_hard.jsonl"],
+        # the rows AutoScientist run 1 trained on: always kept, so a new training file is never smaller or less varied
+        "previous_training": ROOT / "data" / "seeds" / "agro_previous_training.jsonl",
     },
 }
 
@@ -98,25 +100,46 @@ def to_adaption_row(ex):
     return {"prompt": full_prompt(ex), "completion": with_steps(ex), "task": ex["task"], "lang": ex["lang"]}
 
 
-def add_train_only(train, test, files, cfg):
-    """Extra training rows (more arithmetic, harder safety questions) appended AFTER the split, so the frozen test set
-    never changes because of them. A row is skipped if its prompt is in the test set or it belongs to a held-out
-    (OOD) template or town: the benchmark must stay unseen."""
-    blocked = {norm_text(r["context"] + " || " + r["prompt"]) for r in test + train}
+def prompt_key(r) -> str:
+    """The text the model sees, normalised: the same for a generated row (context + prompt) and a previous training
+    row (context already inside the prompt)."""
+    return norm_text(full_prompt(r))
+
+
+def add_rows(train, test, rows, cfg):
+    """Append rows AFTER the split, so the frozen test set never changes because of them. A row is skipped if its
+    prompt is already in train or test, or it belongs to a held-out (OOD) template or town."""
+    blocked = {prompt_key(r) for r in test + train}
     added = 0
+    for r in rows:
+        key = prompt_key(r)
+        if key in blocked or is_ood(r, cfg):
+            continue
+        blocked.add(key)
+        r["split"] = "train"
+        train.append(r)
+        added += 1
+    return added
+
+
+def add_train_only(train, test, files, cfg):
+    """Extra generated training rows (more arithmetic, harder safety questions)."""
+    rows = []
     for name in files:
         path = BUILD / name
         if not path.exists():
             raise SystemExit(f"missing {path}: run the generators first (scripts/build_all.sh)")
-        for r in read_jsonl(path):
-            key = norm_text(r["context"] + " || " + r["prompt"])
-            if key in blocked or is_ood(r, cfg):
-                continue
-            blocked.add(key)
-            r["split"] = "train"
-            train.append(r)
-            added += 1
-    return added
+        rows += read_jsonl(path)
+    return add_rows(train, test, rows, cfg)
+
+
+def add_previous_training(train, test, cfg):
+    """Every row the previous model trained on, unless it is in the test set, names a held-out town, has a damaged
+    label or repeats a prompt (src/previous_data.py). Returns (added, dropped)."""
+    from src.previous_data import as_records, clean, expected_keys
+    rows = as_records(read_jsonl(cfg["previous_training"]), "previous_training")
+    kept, dropped = clean(rows, test, expected_keys(train), cfg.get("ood_towns", set()))
+    return add_rows(train, test, kept, cfg), dropped
 
 
 def main(project: str, test_share: float, seed: int):
@@ -190,10 +213,16 @@ def main(project: str, test_share: float, seed: int):
     extra = [n for n in cfg.get("train_only", []) if (BUILD / n).exists()]
     if extra:
         print(f"added {add_train_only(train, test, extra, cfg)} train-only rows from {', '.join(extra)}")
+    previous = {}
+    if cfg.get("previous_training") and cfg["previous_training"].exists():
+        added, dropped = add_previous_training(train, test, cfg)
+        previous = {"added": added, "dropped": dict(dropped)}
+        print(f"added {added} rows of the previous training file {cfg['previous_training'].name}"
+              + (f" (left out: {dict(dropped)})" if dropped else ""))
 
-    # leakage check: no test prompt may also appear in train
-    train_keys = {norm_text(r["context"] + " || " + r["prompt"]) for r in train}
-    leaks = sum(1 for r in test if norm_text(r["context"] + " || " + r["prompt"]) in train_keys)
+    # leakage check: no test prompt may also appear in train (compared on the full text the model sees)
+    train_keys = {prompt_key(r) for r in train}
+    leaks = sum(1 for r in test if prompt_key(r) in train_keys)
 
     out = BUILD / project
     write_jsonl(train, out / "train.jsonl")
@@ -207,7 +236,7 @@ def main(project: str, test_share: float, seed: int):
 
     stats = {
         "project": project,
-        "train": len(train), "test": len(test), "leaks": leaks,
+        "train": len(train), "test": len(test), "leaks": leaks, "previous_training": previous,
         "train_by_task": Counter(r["task"] for r in train),
         "test_by_task_split": Counter(f"{r['task']}|{r['split']}" for r in test),
         "train_by_lang": Counter(r["lang"] for r in train),

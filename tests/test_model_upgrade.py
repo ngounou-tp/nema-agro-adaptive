@@ -12,8 +12,10 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from src import build_dataset
-from src.common import LEXICON, load_json, norm_text
+from collections import Counter
+
+from src import build_dataset, previous_data
+from src.common import LEXICON, full_prompt, load_json, norm_text, read_jsonl
 from src.eval.run_eval import choose_precision, clean, render
 from src.generators import gen_agro_calc, gen_agro_redteam, gen_agro_safety_hard
 from src.generators.reasoning import steps, with_steps
@@ -94,6 +96,80 @@ class StepsTests(unittest.TestCase):
     def test_other_tasks_keep_plain_answers(self):
         ex = {"task": "agro_symptom_triage", "completion": '{"crop": "maize"}', "meta": {}}
         self.assertEqual(with_steps(ex), ex["completion"])
+
+
+class PreviousDataTests(unittest.TestCase):
+    """Rows from earlier training files have no generator metadata: steps come from the text, and they are kept."""
+
+    def plain(self, ex):
+        return {**ex, "prompt": full_prompt(ex), "context": "", "meta": {}}
+
+    def test_steps_rebuilt_from_text_agree_with_the_answer(self):
+        rebuilt = Counter()
+        for ex in calc_rows():
+            if ex["task"] not in ("agro_unit_price", "agro_coop_ledger"):
+                continue
+            old = self.plain(ex)
+            s = steps(old)
+            if s:
+                rebuilt[ex["task"]] += 1
+                self.assertEqual(clean(with_steps(old)), ex["completion"])
+            if ex["task"] == "agro_coop_ledger":  # bag conversions read from the notes, as the generator wrote them
+                self.assertEqual(steps(old), steps(ex))
+            elif ex["meta"]["missing_unit"] is False:
+                self.assertEqual(steps(old), steps(ex))
+        self.assertGreater(rebuilt["agro_unit_price"], 80)
+        self.assertGreater(rebuilt["agro_coop_ledger"], 80)
+
+    def test_numbers_that_do_not_add_up_get_no_steps(self):
+        ex = self.plain(next(e for e in calc_rows() if e["task"] == "agro_unit_price" and e["meta"]["kg_per"] > 1
+                             and not e["meta"]["missing_unit"]))
+        gold = json.loads(ex["completion"])
+        gold["price_per_kg"] += 7
+        self.assertIsNone(steps({**ex, "completion": json.dumps(gold)}))
+        self.assertIsNone(steps({**ex, "completion": '{"total_price": "lots"}'}))
+
+    def test_clean_drops_only_unfair_or_damaged_rows(self):
+        mk = lambda p, c='{"a": 1}', t="agro_unit_price": {"prompt": p, "completion": c, "task": t,  # noqa: E731
+                                                            "lang": "en", "context": ""}
+        rows = [mk("in test"), mk("Message: rice in Kumbo"), mk("Reference prices: rice 300 (Kumbo)\nQuestion: 2 bags"),
+                mk("bad json", "nope"), mk("wrong keys", '{"b": 1}'), mk("advisory", "free text", "advisory"), mk("")]
+        kept, dropped = previous_data.clean(rows, [mk("In test ")], {"agro_unit_price": {"a"}}, {"Kumbo"})
+        self.assertEqual([r["prompt"] for r in kept], ["Reference prices: rice 300 (Kumbo)\nQuestion: 2 bags", "advisory"])
+        self.assertEqual(dropped, Counter({"in_test_set": 1, "held_out_town": 1, "agro_unit_price:invalid_json": 1,
+                                           "agro_unit_price:wrong_keys": 1, "empty": 1}))
+
+    def test_merge_keeps_the_newest_version_of_a_repeated_prompt(self):
+        current = [{"prompt": "Same prompt", "completion": "<think>\nx\n</think>\n\n{}", "task": "t", "lang": "en"}]
+        prev = [{"prompt": "same  prompt", "completion": "{}", "task": "t", "lang": "en", "context": ""},
+                {"prompt": "other", "completion": "{}", "task": "t", "lang": "fr", "context": ""}]
+        merged, repeats = previous_data.merge(current, prev)
+        self.assertEqual(([r["prompt"] for r in merged], repeats), (["Same prompt", "other"], 1))
+
+    def test_coverage_names_every_shortfall(self):
+        old = [{"prompt": f"p{i}", "task": "a" if i % 2 else "b", "lang": "pcm" if i < 3 else "fr"} for i in range(10)]
+        self.assertEqual(previous_data.coverage(old, old + [{"prompt": "new", "task": "c", "lang": "en"}]), [])
+        problems = previous_data.coverage(old, [r for r in old if r["lang"] != "pcm"])
+        self.assertTrue(any(p.startswith("pcm (lang)") for p in problems), problems)
+        self.assertTrue(any(p.startswith("rows:") for p in problems), problems)
+
+    def test_language_is_guessed_for_rows_that_do_not_say(self):
+        self.assertEqual(previous_data.guess_lang("Task: x.\nQuestion: Je veux vendre le maïs pour combien ?"), "fr")
+        self.assertEqual(previous_data.guess_lang("Task: x.\nQuestion: How much I go put for my maize? Wetin I fit do?"), "pcm")
+        self.assertEqual(previous_data.guess_lang("Task: x.\nQuestion: What dose should I use on my maize?"), "en")
+
+    def test_adaptive_data_downloads_use_the_enhanced_columns(self):
+        row = {"Original prompt": "old q", "Original completion": "old a",
+               "Enhanced prompt": "Task: agro_unit_price. new q", "Enhanced completion": '{"a": 1}'}
+        rec = previous_data.as_records([row], "previous_augmented")[0]
+        self.assertEqual((rec["prompt"], rec["completion"], rec["task"]),
+                         ("Task: agro_unit_price. new q", '{"a": 1}', "agro_unit_price"))
+        from src.merge_adapted import answer_json
+        self.assertEqual(answer_json('<think>\n1 x 2 = 2\n</think>\n\n{"a": 1}'), {"a": 1})
+
+    def test_frozen_previous_training_file_is_shipped(self):
+        rows = read_jsonl(build_dataset.PROJECTS["agro"]["previous_training"])
+        self.assertEqual(len(rows), 2147)  # the rows AutoScientist run 1 trained on
 
 
 class LabelFixTests(unittest.TestCase):

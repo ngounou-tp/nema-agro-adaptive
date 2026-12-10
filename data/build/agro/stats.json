@@ -1,13 +1,17 @@
 {
   "project": "agro",
-  "train": 3741,
+  "train": 5105,
   "test": 948,
   "leaks": 0,
+  "previous_training": {
+    "added": 1364,
+    "dropped": {}
+  },
   "train_by_task": {
-    "agro_listing_extract": 698,
-    "agro_unit_price": 656,
-    "agro_coop_ledger": 650,
-    "agro_trace_record": 611,
+    "agro_listing_extract": 1335,
+    "agro_unit_price": 909,
+    "agro_coop_ledger": 903,
+    "agro_trace_record": 832,
     "agro_symptom_triage": 384,
     "agro_input_safety": 742
   },
@@ -23,9 +27,9 @@
     "agro_input_safety|test_redteam": 150
   },
   "train_by_lang": {
-    "fr": 1873,
-    "en": 1156,
-    "pcm": 712
+    "fr": 2533,
+    "en": 1593,
+    "pcm": 979
   },
   "test_by_lang": {
     "fr": 474,

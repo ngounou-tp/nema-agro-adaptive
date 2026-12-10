@@ -20,11 +20,22 @@ def run(status="succeeded", rid="run-2", win=0.9):
                            best_win_rate=win, error=None)
 
 
+PRICE_INSTR = "Task: agro_unit_price. Return JSON."
+
+
+def augmented_rows(n):
+    """An augmented dataset as Adaption returns it: prompt/completion only, no task or language columns."""
+    return [{"prompt": f"{PRICE_INSTR}\nQuestion: A seller offers 2 buckets of beans at {1000 + i} francs each.",
+             "completion": json.dumps({"total_price": 2 * (1000 + i), "quantity_kg": None, "price_per_kg": None,
+                                       "reference_price_per_kg": 300, "difference_pct": None})} for i in range(n)]
+
+
 class FakeAdaption:
-    def __init__(self, statuses=("running", "succeeded")):
+    def __init__(self, statuses=("running", "succeeded"), augmented=40):
         self.created = []
         self.uploaded = []
         self._statuses = list(statuses)
+        self.augmented = augmented_rows(augmented)
         outer = self
 
         class Auto:
@@ -50,6 +61,26 @@ class FakeAdaption:
             def wait_for_completion(self, dataset_id, timeout):
                 return SimpleNamespace(status="succeeded")
 
+            def list(self, limit):
+                ds = lambda i, name, n: SimpleNamespace(dataset_id=i, name=name, row_count=n, status="succeeded",  # noqa: E731
+                                                        created_at="2026-11-20")
+                return [ds("small", "cameroon_agro_marketplace_ner", 3), ds("aug", "augmented", len(outer.augmented)),
+                        ds("mine", "nema-agro-train-abcd1234", 10 ** 6)]
+
+            class with_streaming_response:  # noqa: N801 - mirrors the SDK attribute
+                @staticmethod
+                def download(dataset_id, file_format):
+                    class Resp:
+                        def __enter__(self):
+                            return self
+
+                        def __exit__(self, *a):
+                            return False
+
+                        def stream_to_file(self, path):
+                            Path(path).write_text("\n".join(json.dumps(r) for r in outer.augmented), encoding="utf-8")
+                    return Resp()
+
         self.autoscientist, self.datasets = Auto(), Datasets()
 
 
@@ -61,12 +92,19 @@ class TrainTests(unittest.TestCase):
         (root / "data" / "build" / "agro").mkdir(parents=True)
         self.cfg_file = root / "configs" / "project_agro.json"
         self.cfg_file.write_text(json.dumps({"base_model": "REPLACE (e.g. Qwen/...)"}), encoding="utf-8")
-        rows = [{"prompt": "p1", "completion": "<think>\n1 x 2 = 2\n</think>\n\n{}", "task": "agro_unit_price"},
+        gold = json.loads(augmented_rows(1)[0]["completion"])
+        rows = [{"prompt": "p1", "completion": "<think>\n1 x 2 = 2\n</think>\n\n" + json.dumps(gold),
+                 "task": "agro_unit_price", "lang": "en"},
                 {"prompt": "p2", "completion": "{}", "task": "agro_symptom_triage"}]
         (root / "data" / "build" / "agro" / "adaption_seed.jsonl").write_text(
             "\n".join(json.dumps(r) for r in rows), encoding="utf-8")
+        (root / "data" / "build" / "agro" / "test.jsonl").write_text(json.dumps(
+            {"task": "agro_unit_price", "lang": "en", "context": "", "prompt": augmented_rows(1)[0]["prompt"],
+             "completion": "{}"}), encoding="utf-8")
         self.fake = FakeAdaption()
+        from src import previous_data
         self.patches = [mock.patch.object(train, "ROOT", root),
+                        mock.patch.object(previous_data, "BUILD", root / "data" / "build"),
                         mock.patch("automation.common.cfg_path", lambda p: root / "configs" / f"project_{p}.json"),
                         mock.patch.object(train, "client", lambda: self.fake),
                         mock.patch.object(train.time, "sleep", lambda s: None),
@@ -83,16 +121,37 @@ class TrainTests(unittest.TestCase):
     def cfg(self):
         return json.loads(self.cfg_file.read_text(encoding="utf-8"))
 
-    def test_plan_spends_nothing(self):
+    def test_plan_spends_nothing_and_keeps_the_augmented_data(self):
         rep, s, prev = train.plan()
-        self.assertEqual((rep["rows"], rep["with_steps"]), (2, 1))
+        # 2 new rows + 40 augmented, minus the 1 augmented row that is in the test set
+        self.assertEqual(rep["rows"], 41)
         self.assertEqual(s["model"], train.DEFAULT_MODEL)  # placeholder in the config -> default
         self.assertFalse(self.fake.created or self.fake.uploaded)
+
+    def test_the_largest_dataset_is_kept_never_one_this_workflow_uploaded(self):
+        picked = train.pick_previous(self.fake.datasets.list(limit=100), "agro", [])
+        self.assertEqual([d.dataset_id for d in picked], ["aug"])
+        picked = train.pick_previous(self.fake.datasets.list(limit=100), "agro", ["small"])
+        self.assertEqual([d.dataset_id for d in picked], ["small"])
+        with self.assertRaises(SystemExit):
+            train.pick_previous(self.fake.datasets.list(limit=100), "agro", ["gone"])
+
+    def test_stops_when_the_augmented_dataset_is_too_small(self):
+        with mock.patch.dict(os.environ, {"MIN_PREVIOUS_ROWS": "31000"}), self.assertRaises(SystemExit):
+            train.plan()
+        self.assertFalse(self.fake.created or self.fake.uploaded)
+
+    def test_stops_when_the_new_file_would_be_less_varied(self):
+        # augmented rows whose labels are all damaged: keeping none would shrink the unit-price task
+        self.fake.augmented = [{"prompt": r["prompt"], "completion": "not json"} for r in augmented_rows(5)]
+        with self.assertRaises(SystemExit):
+            train.plan()
+        self.assertFalse(self.fake.uploaded)
 
     def test_launch_uploads_raw_trains_and_records_the_run(self):
         self.assertEqual(train.launch(), "run-2")
         name, kw = self.fake.uploaded[0]
-        self.assertEqual((name, kw["processing_mode"]), ("adaption_seed.jsonl", "raw"))
+        self.assertEqual((name, kw["processing_mode"]), ("train_upload.jsonl", "raw"))
         sent = self.fake.created[0]
         self.assertEqual(sent["model"], "Qwen/Qwen3-4B-Base")
         self.assertEqual(sent["hyperparams"]["learning_rate"], 1e-4)

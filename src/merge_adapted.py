@@ -34,11 +34,24 @@ def read_any(path: Path):
     raise SystemExit(f"unsupported file type: {path}")
 
 
+PROMPT_COLUMNS = ("enhanced_prompt", "prompt", "instruction", "input", "question", "original_prompt")
+COMPLETION_COLUMNS = ("enhanced_completion", "completion", "response", "output", "answer", "original_completion")
+
+
 def pick(row, *names):
+    """First non-empty column among `names`. Column names are compared case- and space-insensitively: Adaptive Data
+    downloads hold 'Original prompt' / 'Enhanced prompt' (and completion); the enhanced ones are what AutoScientist
+    trained on, so they come first in PROMPT_COLUMNS / COMPLETION_COLUMNS."""
+    norm = {str(k).strip().lower().replace(" ", "_"): v for k, v in row.items()}
     for n in names:
-        if row.get(n):
-            return row[n]
+        if norm.get(n):
+            return norm[n]
     return ""
+
+
+def answer_json(completion: str):
+    """The JSON answer, after any <think> block of worked steps."""
+    return json.loads(re.sub(r"<think>.*?</think>", "", completion, flags=re.S).strip())
 
 
 def main(project, inputs, out):
@@ -52,8 +65,8 @@ def main(project, inputs, out):
     kept, seen, dropped = [], set(), Counter()
     for path in inputs:
         for row in read_any(Path(path)):
-            prompt = pick(row, "prompt", "instruction", "input", "question")
-            completion = pick(row, "completion", "response", "output", "answer")
+            prompt = pick(row, *PROMPT_COLUMNS)
+            completion = pick(row, *COMPLETION_COLUMNS)
             if not prompt or not completion:
                 dropped["empty"] += 1
                 continue
@@ -68,7 +81,7 @@ def main(project, inputs, out):
             task = m.group(1) if m else "advisory"
             if task in expected:
                 try:
-                    obj = json.loads(completion)
+                    obj = answer_json(completion)
                     if set(obj) != expected[task]:
                         dropped[f"{task}:wrong_keys"] += 1
                         continue

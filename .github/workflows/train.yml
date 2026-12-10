@@ -1,6 +1,8 @@
 # Second AutoScientist training run on the improved training file. github.com -> Actions -> "Train" -> Run workflow.
-#   plan   = free: builds the training file, checks the model, shows what would be launched (start here)
-#   launch = SPENDS ADAPTION CREDITS: uploads the file, trains, waits; when it succeeds, starts "Release" (stage all)
+#   plan   = free: builds the training file, adds every usable row of the previous (augmented) data from your
+#            Adaption account, checks it is at least as large and varied as before, shows what would be launched
+#   launch = SPENDS ADAPTION CREDITS: the same, then uploads the file, trains, waits; when it succeeds, starts
+#            "Release" (stage all)
 #   wait   = keep waiting for the run already started (the workflow starts this itself at GitHub's 6-hour limit)
 # Secret: ADAPTION_API_KEY. Details: automation/train.py.
 name: Train
@@ -13,11 +15,14 @@ on:
         type: choice
         options: [plan, launch, wait]
         default: plan
-      project:
-        description: "Which model"
-        type: choice
-        options: [agro]
-        default: agro
+      previous_dataset_id:
+        description: "Adaption id of the augmented dataset to keep (empty = the one your last AutoScientist run trained on; several: comma-separated)"
+        required: false
+        default: ""
+      min_previous_rows:
+        description: "Stop if the previous augmented data found has fewer rows than this"
+        required: false
+        default: "31000"
       model:
         description: "AutoScientist base model (empty = the one in configs, else Qwen/Qwen3-4B-Base)"
         required: false
@@ -26,10 +31,6 @@ on:
         description: "LoRA learning rate (the first run used 1e-5 and was undertrained)"
         required: false
         default: "1e-4"
-      epochs:
-        description: "Passes over the training file"
-        required: false
-        default: "3"
       max_iterations:
         description: "AutoScientist iterations (each one is a training run; more = more credits)"
         required: false
@@ -52,15 +53,16 @@ permissions:
   actions: write   # to start Release when training ends, and its own continuation at the 6-hour limit
 
 concurrency:
-  group: train-${{ inputs.project }}
+  group: train-agro
   cancel-in-progress: false
 
 env:
-  PROJECT: ${{ inputs.project }}
+  PROJECT: agro
   ADAPTION_API_KEY: ${{ secrets.ADAPTION_API_KEY }}
+  PREVIOUS_DATASET_ID: ${{ inputs.previous_dataset_id }}
+  MIN_PREVIOUS_ROWS: ${{ inputs.min_previous_rows }}
   TRAIN_MODEL: ${{ inputs.model }}
   LEARNING_RATE: ${{ inputs.learning_rate }}
-  EPOCHS: ${{ inputs.epochs }}
   MAX_ITERATIONS: ${{ inputs.max_iterations }}
   THEN_RELEASE: ${{ inputs.then_release }}
   FORCE_RETRAIN: ${{ inputs.force_retrain }}
@@ -78,7 +80,7 @@ jobs:
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
       - run: pip install -q -r requirements.txt adaption
-      - name: Build the training file (worked steps, train-only rows, leakage check)
+      - name: Build the training file (worked steps, train-only rows, previous training rows, leakage check)
         run: bash scripts/build_all.sh
       - name: AutoScientist ${{ inputs.stage }}
         id: train

@@ -11,7 +11,13 @@ What changed since the first run (measured on the Kaggle benchmark, see results/
   * a learning rate suited to LoRA (1e-4; the first run used 1e-5 and stopped after 1 of 3 iterations) and loss on
     the answers only (the prompts are long reference tables: learning to repeat them is wasted capacity).
 
-The file is uploaded as-is ("raw"), not through Adaptive Data: rewriting would risk changing the worked numbers.
+Nothing the previous model learned from is dropped: the training file keeps the 2,147 rows run 1 trained on
+(scripts/build_all.sh) and every usable row of the augmented Adaptive Data dataset on the Adaption account (31,000+
+rows, downloaded here by prepare()). The launch stops if the result is smaller or less varied than that data, in
+total, per task, per language or per task + language (src/previous_data.py). Rows are left out only when they are in
+the test set, name a held-out town, or carry a damaged label.
+
+The file is uploaded as-is ("raw"), not through Adaptive Data again: rewriting would risk changing the worked numbers.
 After the run succeeds, its id is saved in configs/project_<p>.json and `release` starts the Release workflow (stage
 all): it copies the new adapter to Hugging Face, benchmarks it on Kaggle and republishes everything.
 """
@@ -29,8 +35,107 @@ DEFAULT_MODEL = "Qwen/Qwen3-4B-Base"
 WAIT_MIN = 330
 
 
-def training_file(p: str):
+def seed_file(p: str):
+    """Built by scripts/build_all.sh: generated rows (with worked steps) + the rows run 1 trained on."""
     return ROOT / "data" / "build" / p / "adaption_seed.jsonl"
+
+
+def training_file(p: str):
+    """What is uploaded: seed_file + every usable row of the augmented Adaptive Data dataset (prepare())."""
+    return ROOT / "data" / "build" / p / "train_upload.jsonl"
+
+
+def list_datasets(c, limit=1000) -> list:
+    out = []
+    for d in c.datasets.list(limit=100):  # the SDK follows the pages itself
+        out.append(d)
+        if len(out) >= limit:
+            break
+    return out
+
+
+def last_trained_dataset(c, datasets, p: str) -> str:
+    """Dataset of the newest succeeded AutoScientist run that did not train on a file this workflow uploaded
+    (run 1: 'cameroon_agro_marketplace_ner (augmented)', 31,023 rows)."""
+    own = {d.dataset_id for d in datasets if (d.name or "").startswith(f"nema-{p}-train-")}
+    try:
+        runs = [r for r in c.autoscientist.list(limit=50) if r.status == "succeeded" and r.dataset_id
+                and r.dataset_id not in own]
+    except Exception as e:
+        print("could not list AutoScientist runs:", e)
+        return ""
+    runs.sort(key=lambda r: str(r.completed_at or r.created_at), reverse=True)
+    return runs[0].dataset_id if runs else ""
+
+
+def pick_previous(datasets, p: str, wanted: list[str]) -> list:
+    """The augmented dataset(s) to keep: the ids typed in the form (or, from prepare(), the dataset the last
+    AutoScientist run trained on), else the largest finished dataset on the account (never one this workflow
+    uploaded itself)."""
+    if wanted:
+        found = [d for d in datasets if d.dataset_id in wanted]
+        missing = sorted(set(wanted) - {d.dataset_id for d in found})
+        if missing:
+            fail("These Adaption datasets were not found on the account: " + ", ".join(f"`{m}`" for m in missing))
+        return found
+    own = f"nema-{p}-train-"
+    usable = [d for d in datasets if d.status == "succeeded" and (d.row_count or 0) > 0
+              and not (d.name or "").startswith(own)]
+    return [max(usable, key=lambda d: d.row_count)] if usable else []
+
+
+def datasets_table(datasets, chosen) -> str:
+    ids = {d.dataset_id for d in chosen}
+    rows = sorted(datasets, key=lambda d: d.row_count or 0, reverse=True)[:15]
+    return "\n".join(["| Adaption dataset | Rows | Status | Created | Kept in training |", "|---|---|---|---|---|"]
+                     + [f"| {d.name or '-'} (`{d.dataset_id}`) | {d.row_count or 0} | {d.status} | "
+                        f"{str(d.created_at)[:10]} | {'**yes**' if d.dataset_id in ids else ''} |" for d in rows])
+
+
+def download_dataset(c, dataset_id: str, path) -> list[str]:
+    """jsonl download; returns the column names, shown on the summary page so you can check what was read."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with c.datasets.with_streaming_response.download(dataset_id, file_format="jsonl") as resp:
+        resp.stream_to_file(path)
+    with open(path, encoding="utf-8") as f:
+        first = next((l for l in f if l.strip()), "{}")
+    try:
+        return sorted(json.loads(first))
+    except ValueError:
+        fail(f"The download of dataset `{dataset_id}` is not JSON lines (first line: {first[:200]!r}).")
+
+
+def prepare(p: str, c) -> dict:
+    """Write training_file(p): the new rows + every usable previous row. Blocks when the result would be smaller or
+    less varied than the previous data (src/previous_data.coverage)."""
+    from src.previous_data import main as merge_previous
+    datasets = list_datasets(c)
+    wanted = [x.strip() for x in env("PREVIOUS_DATASET_ID").split(",") if x.strip()]
+    if not wanted:
+        trained = last_trained_dataset(c, datasets, p)
+        wanted = [trained] if trained and any(d.dataset_id == trained for d in datasets) else []
+    chosen = pick_previous(datasets, p, wanted)
+    minimum = int(env("MIN_PREVIOUS_ROWS", "0") or 0)
+    if sum(d.row_count or 0 for d in chosen) < minimum:
+        fail(f"No augmented dataset with at least {minimum} rows on the Adaption account.\n\n{datasets_table(datasets, chosen)}"
+             "\n\nType its id in the **previous_dataset_id** box (several: comma-separated) and run again.")
+    paths, columns = [], {}
+    for d in chosen:
+        path = ROOT / "data" / "build" / p / f"previous_{d.dataset_id}.jsonl"
+        columns[d.dataset_id] = download_dataset(c, d.dataset_id, path)
+        paths.append(str(path))
+    if paths:
+        report = merge_previous(p, paths, str(training_file(p)))
+    else:
+        training_file(p).write_bytes(seed_file(p).read_bytes())
+        report = {"previous_rows": 0, "previous_kept": 0, "dropped": {}, "coverage_problems": []}
+    report.update(datasets_md=datasets_table(datasets, chosen), columns=columns)
+    if report["coverage_problems"] and env("ALLOW_SMALLER", "false") != "true":
+        fail("The new training file would be smaller or less varied than the previous data:\n\n- "
+             + "\n- ".join(report["coverage_problems"])
+             + f"\n\nRows left out of the previous data, and why: {report['dropped'] or 'none'}.\n\n"
+             + report["datasets_md"])
+    return report
 
 
 def file_report(path) -> dict:
@@ -80,10 +185,21 @@ def check_model(c, model: str):
     return found
 
 
+def previous_md(pr: dict) -> str:
+    if not pr:
+        return ""
+    cols = "; ".join(f"`{k}`: {', '.join(v)}" for k, v in pr.get("columns", {}).items())
+    return ("\n\n### Previous data kept\n\n" + pr.get("datasets_md", "") + "\n\n"
+            f"Augmented rows downloaded: {pr['previous_rows']}; kept {pr['previous_kept']} "
+            f"(already in the file: {pr.get('already_in_file', 0)}; left out: {pr['dropped'] or 'none'}). "
+            f"Columns read: {cols or '-'}. Size and variety check against the previous data: "
+            + ("**passed**" if not pr["coverage_problems"] else "failed: " + "; ".join(pr["coverage_problems"])))
+
+
 def plan_table(p: str, rep: dict, s: dict, previous: dict | None) -> str:
     hp = ", ".join(f"{k}={v}" for k, v in s["hyperparams"].items())
     lines = [f"### Training plan ({p})", "", "| | |", "|---|---|",
-             f"| Training file | `data/build/{p}/adaption_seed.jsonl`: {rep['rows']} rows, {rep['with_steps']} with worked steps |",
+             f"| Training file | `data/build/{p}/train_upload.jsonl`: {rep['rows']} rows, {rep['with_steps']} with worked steps |",
              "| Rows per task | " + ", ".join(f"{t.replace('agro_', '')} {n}" for t, n in rep["tasks"].items()) + " |",
              f"| Base model | `{s['model']}` |", f"| Hyperparameters | {hp} |",
              f"| Iterations | up to {s['max_iterations']}, stop early at a {s['target_win_rate']:.0%} win rate |"]
@@ -104,13 +220,17 @@ def record(p: str, **kv) -> dict:
 def plan():
     p = project()
     cfg = load_cfg(p)
-    rep, s = file_report(training_file(p)), settings(cfg)
+    s = settings(cfg)
+    file_report(seed_file(p))  # clear message if the build step did not run
+    c = client()
+    m = check_model(c, s["model"])
+    print(f"model ok: {m.id} ({m.api_model_size or '?'}; methods {m.methods}; trains on reasoning traces: {m.train_with_reasoning})")
+    pr = prepare(p, c)
+    rep = file_report(training_file(p))
     prev = cfg.get("adaption_training") if cfg.get("adaption_training", {}).get("sha256") == rep["sha256"] else None
-    if env("ADAPTION_API_KEY"):
-        m = check_model(client(), s["model"])
-        print(f"model ok: {m.id} ({m.api_model_size or '?'}; methods {m.methods}; trains on reasoning traces: {m.train_with_reasoning})")
-    gh_summary(plan_table(p, rep, s, prev) + "\n\nNothing was spent. To train, run the **Train** workflow again with "
-               "stage **launch** (it uses Adaption credits; the cost is shown in the Adaption app).")
+    gh_summary(plan_table(p, rep, s, prev) + previous_md(pr) + "\n\nNothing was spent. To train, run the **Train** "
+               "workflow again with stage **launch**. It uses Adaption credits, roughly in proportion to the number of "
+               "rows above times the iterations; the Adaption app shows the cost.")
     return rep, s, prev
 
 
@@ -168,8 +288,7 @@ def wait(run_id: str = ""):
             record(p, status=run.status)
             gh_output(state="running")
             # the run id travels as an input: the new run checks out the repo as it is NOW, before this job saves it
-            url = dispatch("train.yml", {"stage": "wait", "project": p, "run_id": run_id,
-                                         "then_release": env("THEN_RELEASE", "true")})
+            url = dispatch("train.yml", {"stage": "wait", "run_id": run_id, "then_release": env("THEN_RELEASE", "true")})
             gh_summary(f"Run `{run_id}` is still training ({line}). "
                        + (f"A new run of this workflow continues waiting: {url}" if url else
                           "Run the **Train** workflow again with stage **wait** to keep waiting."))

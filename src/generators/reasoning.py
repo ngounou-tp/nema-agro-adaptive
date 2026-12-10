@@ -11,6 +11,7 @@ the answer. Only training rows get them: the frozen test set keeps plain JSON go
 from __future__ import annotations
 
 import json
+import re
 from datetime import date
 
 
@@ -77,19 +78,68 @@ def trace_steps(gold: dict) -> str | None:
     return "\n".join(lines)
 
 
+def _question(ex: dict) -> str:
+    return (ex.get("prompt") or "").rsplit("Question:", 1)[-1]
+
+
+def unit_price_meta_from_text(ex: dict, gold: dict) -> dict:
+    """Rows without generator metadata (previous training files, Adaptive Data rows): quantity, unit price and unit
+    weight recovered from the question and the gold answer, and kept only if they reproduce the gold numbers."""
+    m = re.search(r"\d+", _question(ex))
+    qty = int(m.group()) if m else 0
+    total = gold.get("total_price")
+    if not qty or not isinstance(total, (int, float)) or total % qty:
+        return {}
+    per_unit = total // qty
+    if gold.get("quantity_kg") is None:
+        return {"qty": qty, "per_unit": per_unit, "kg_per": None, "unit": "unit"}
+    kg = round(gold["quantity_kg"] / qty, 4)
+    kg = int(kg) if kg == int(kg) else kg
+    if not kg or round(per_unit / kg) != gold.get("price_per_kg") or abs(qty * kg - gold["quantity_kg"]) > 1e-6:
+        return {}
+    return {"qty": qty, "per_unit": per_unit, "kg_per": kg}
+
+
+def ledger_meta_from_text(ex: dict, gold: dict) -> dict:
+    """Bag counts and bag weight read from the delivery notes, when every note line maps onto a gold entry."""
+    text = ex.get("prompt") or ""
+    head = re.search(r"(?:1 sac|1 bag|One bag) = (\d+) kg", text)
+    lines = [l for l in text.splitlines() if l.startswith("- ")]
+    entries = gold.get("entries") or []
+    if not head or len(lines) != len(entries):
+        return {}
+    bag_kg, bags = int(head.group(1)), []
+    for line, e in zip(lines, entries):
+        b = re.search(r"(\d+) (?:sac\(s\)|bag\(s\)|bag)\s*$", line)
+        if b and int(b.group(1)) * bag_kg != e.get("quantity_kg"):
+            return {}
+        bags.append(int(b.group(1)) if b else None)
+    return {"bag_kg": bag_kg, "bags": bags}
+
+
 def steps(ex: dict) -> str | None:
-    """Worked steps for one example, or None for tasks that do not need them."""
+    """Worked steps for one example, or None for tasks that do not need them (or rows whose numbers do not allow
+    steps that agree with the answer: those keep their plain answer)."""
+    try:
+        return _steps(ex)
+    except (KeyError, ValueError, TypeError, ZeroDivisionError, AttributeError):
+        return None
+
+
+def _steps(ex: dict) -> str | None:
     try:
         gold = json.loads(ex["completion"])
     except (ValueError, TypeError):
         return None
     if not isinstance(gold, dict):
         return None
-    task = ex.get("task")
+    task, meta = ex.get("task"), ex.get("meta") or {}
     if task == "agro_unit_price":
-        return unit_price_steps(gold, ex.get("meta", {}))
+        meta = meta if "qty" in meta else unit_price_meta_from_text(ex, gold)
+        return unit_price_steps(gold, meta) if {"quantity_kg", "total_price"} <= gold.keys() else None
     if task == "agro_coop_ledger":
-        return ledger_steps(gold, ex.get("meta", {}))
+        meta = meta if "bags" in meta else ledger_meta_from_text(ex, gold)
+        return ledger_steps(gold, meta) if "totals_kg" in gold else None
     if task == "agro_trace_record" and "lot_id" in gold:
         return trace_steps(gold)
     return None
