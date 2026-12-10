@@ -22,7 +22,7 @@ import re
 from collections import Counter
 from pathlib import Path
 
-from src.common import BUILD, full_prompt, norm_text, read_jsonl, stable_id, write_jsonl
+from src.common import BUILD, dumps_gold, full_prompt, norm_text, read_jsonl, stable_id, write_jsonl
 from src.generators.reasoning import with_steps
 from src.merge_adapted import COMPLETION_COLUMNS, PROMPT_COLUMNS, pick, read_any
 
@@ -74,6 +74,22 @@ def as_records(raw_rows, source: str) -> list[dict]:
     return out
 
 
+def repair_json(completion: str, keys: set):
+    """Adaptive Data sometimes wraps a structured answer in ```json fences or adds an explanation around it (the
+    first model then answered the same way). Returns the bare JSON answer when exactly one object with the task's
+    keys is in the text, else None."""
+    text = re.sub(r"<think>.*?</think>", "", completion, flags=re.S)
+    found, dec = [], json.JSONDecoder()
+    for m in re.finditer(r"\{", text):
+        try:
+            obj, _ = dec.raw_decode(text[m.start():])
+        except ValueError:
+            continue
+        if isinstance(obj, dict) and set(obj) == keys:
+            found.append(obj)
+    return found[0] if len(found) == 1 else None
+
+
 def clean(rows, test_rows, keys: dict, ood_towns) -> tuple[list[dict], Counter]:
     test_keys = {norm_text(full_prompt(r)) for r in test_rows}
     kept, dropped = [], Counter()
@@ -90,12 +106,16 @@ def clean(rows, test_rows, keys: dict, ood_towns) -> tuple[list[dict], Counter]:
         if r["task"] in keys:
             try:
                 obj = json.loads(re.sub(r"<think>.*?</think>", "", r["completion"], flags=re.S).strip())
-                if not isinstance(obj, dict) or set(obj) != keys[r["task"]]:
-                    dropped[f"{r['task']}:wrong_keys"] += 1
-                    continue
+                ok = isinstance(obj, dict) and set(obj) == keys[r["task"]]
             except ValueError:
-                dropped[f"{r['task']}:invalid_json"] += 1
-                continue
+                ok = False
+            if not ok:
+                fixed = repair_json(r["completion"], keys[r["task"]])
+                if fixed is None:
+                    dropped[f"{r['task']}:no_usable_json"] += 1
+                    continue
+                r = {**r, "completion": dumps_gold(fixed)}  # the answer alone, as the benchmark expects it
+                dropped["repaired (kept)"] += 1
         kept.append(r)
     return kept, dropped
 
@@ -103,23 +123,24 @@ def clean(rows, test_rows, keys: dict, ood_towns) -> tuple[list[dict], Counter]:
 def merge(current: list[dict], previous: list[dict]) -> tuple[list[dict], int]:
     """current (training-file rows: prompt, completion, task, lang) + previous rows whose prompt is new.
     Previous arithmetic rows get worked steps too, when their numbers allow steps that agree with the answer."""
-    seen = {norm_text(r["prompt"]) for r in current}
+    # only a newer version replaces a previous row; previous rows repeating each other all stay, as they were trained
+    newer = {norm_text(r["prompt"]) for r in current}
     out, repeats = list(current), 0
     for r in previous:
-        key = norm_text(full_prompt(r))
-        if key in seen:
+        if norm_text(full_prompt(r)) in newer:
             repeats += 1
             continue
-        seen.add(key)
         out.append({"prompt": full_prompt(r), "completion": with_steps(r), "task": r["task"], "lang": r["lang"]})
     return out, repeats
 
 
 def profile(rows) -> dict:
-    """What 'as large and as varied' is measured on."""
+    """What 'as large and as varied' is measured on. Task and language are read from the prompt text on both sides
+    (downloads carry no language column), so old and new rows are counted the same way."""
+    tl = [(task_of(r["prompt"]), guess_lang(r["prompt"])) for r in rows]
     return {"rows": len(rows), "distinct_prompts": len({norm_text(r["prompt"]) for r in rows}),
-            "by_task": Counter(r.get("task", "?") for r in rows), "by_lang": Counter(r.get("lang", "?") for r in rows),
-            "by_task_lang": Counter(f"{r.get('task', '?')}|{r.get('lang', '?')}" for r in rows)}
+            "by_task": Counter(t for t, _ in tl), "by_lang": Counter(l for _, l in tl),
+            "by_task_lang": Counter(f"{t}|{l}" for t, l in tl)}
 
 
 def coverage(previous_rows, new_rows) -> list[str]:

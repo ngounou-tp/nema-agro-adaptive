@@ -136,20 +136,34 @@ class PreviousDataTests(unittest.TestCase):
                 mk("bad json", "nope"), mk("wrong keys", '{"b": 1}'), mk("advisory", "free text", "advisory"), mk("")]
         kept, dropped = previous_data.clean(rows, [mk("In test ")], {"agro_unit_price": {"a"}}, {"Kumbo"})
         self.assertEqual([r["prompt"] for r in kept], ["Reference prices: rice 300 (Kumbo)\nQuestion: 2 bags", "advisory"])
-        self.assertEqual(dropped, Counter({"in_test_set": 1, "held_out_town": 1, "agro_unit_price:invalid_json": 1,
-                                           "agro_unit_price:wrong_keys": 1, "empty": 1}))
+        self.assertEqual(dropped, Counter({"in_test_set": 1, "held_out_town": 1, "agro_unit_price:no_usable_json": 2,
+                                           "empty": 1}))
 
-    def test_merge_keeps_the_newest_version_of_a_repeated_prompt(self):
+    def test_merge_keeps_the_newest_version_and_every_previous_repeat(self):
         current = [{"prompt": "Same prompt", "completion": "<think>\nx\n</think>\n\n{}", "task": "t", "lang": "en"}]
         prev = [{"prompt": "same  prompt", "completion": "{}", "task": "t", "lang": "en", "context": ""},
-                {"prompt": "other", "completion": "{}", "task": "t", "lang": "fr", "context": ""}]
+                {"prompt": "other", "completion": "{}", "task": "t", "lang": "fr", "context": ""},
+                {"prompt": "other", "completion": "{ }", "task": "t", "lang": "fr", "context": ""}]
         merged, repeats = previous_data.merge(current, prev)
-        self.assertEqual(([r["prompt"] for r in merged], repeats), (["Same prompt", "other"], 1))
+        self.assertEqual(([r["prompt"] for r in merged], repeats), (["Same prompt", "other", "other"], 1))
+
+    def test_fenced_or_explained_answers_are_repaired_not_dropped(self):
+        keys = {"a", "b"}
+        fixed = previous_data.repair_json('Here is the JSON:\n```json\n{"b": 2, "a": 1}\n```\nExplanation: ...', keys)
+        self.assertEqual(fixed, {"a": 1, "b": 2})
+        self.assertIsNone(previous_data.repair_json("no json at all", keys))
+        self.assertIsNone(previous_data.repair_json('{"a": 1, "b": 2} or {"a": 3, "b": 4}', keys))  # ambiguous
+        row = {"prompt": "Task: agro_unit_price. q", "completion": '```json\n{"a": 1, "b": 2}\n```', "task": "agro_unit_price",
+               "lang": "en", "context": ""}
+        kept, dropped = previous_data.clean([row], [], {"agro_unit_price": keys}, set())
+        self.assertEqual((kept[0]["completion"], dropped["repaired (kept)"]), ('{"a": 1, "b": 2}', 1))
 
     def test_coverage_names_every_shortfall(self):
-        old = [{"prompt": f"p{i}", "task": "a" if i % 2 else "b", "lang": "pcm" if i < 3 else "fr"} for i in range(10)]
-        self.assertEqual(previous_data.coverage(old, old + [{"prompt": "new", "task": "c", "lang": "en"}]), [])
-        problems = previous_data.coverage(old, [r for r in old if r["lang"] != "pcm"])
+        pcm = "Task: agro_x.\nQuestion: Wetin I go do for my maize?"
+        fr = "Task: agro_x.\nQuestion: Je veux vendre le maïs pour combien ?"
+        old = [{"prompt": f"{pcm} {i}"} for i in range(3)] + [{"prompt": f"{fr} {i}"} for i in range(7)]
+        self.assertEqual(previous_data.coverage(old, old + [{"prompt": "Task: agro_y.\nQuestion: new"}]), [])
+        problems = previous_data.coverage(old, old[3:])
         self.assertTrue(any(p.startswith("pcm (lang)") for p in problems), problems)
         self.assertTrue(any(p.startswith("rows:") for p in problems), problems)
 

@@ -75,8 +75,9 @@ def trained_version(datasets, run) -> str:
     base = next((d for d in datasets if d.dataset_id == run.dataset_id), None)
     if base is None:
         return run.dataset_id
+    end = getattr(run, "completed_at", None) or run.created_at  # run 1 started 12/01, ended after the 12/02 version
     versions = [d for d in datasets if d.name == f"{base.name} (augmented)" and d.status == "succeeded"
-                and str(d.created_at) <= str(run.created_at)]
+                and str(d.created_at) <= str(end)]
     return max(versions, key=lambda d: str(d.created_at)).dataset_id if versions else run.dataset_id
 
 
