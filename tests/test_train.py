@@ -93,8 +93,7 @@ class TrainTests(unittest.TestCase):
         self.cfg_file = root / "configs" / "project_agro.json"
         self.cfg_file.write_text(json.dumps({"base_model": "REPLACE (e.g. Qwen/...)"}), encoding="utf-8")
         gold = json.loads(augmented_rows(1)[0]["completion"])
-        rows = [{"prompt": f"{PRICE_INSTR}
-Question: A seller offers 3 bags of maize.", "completion": "<think>\n1 x 2 = 2\n</think>\n\n" + json.dumps(gold),
+        rows = [{"prompt": f"{PRICE_INSTR}\nQuestion: A seller offers 3 bags of maize.", "completion": "<think>\n1 x 2 = 2\n</think>\n\n" + json.dumps(gold),
                  "task": "agro_unit_price", "lang": "en"},
                 {"prompt": "p2", "completion": "{}", "task": "agro_symptom_triage"}]
         (root / "data" / "build" / "agro" / "adaption_seed.jsonl").write_text(
@@ -166,6 +165,7 @@ Question: A seller offers 3 bags of maize.", "completion": "<think>\n1 x 2 = 2\n
         self.assertEqual(sent["hyperparams"]["learning_rate"], 1e-4)
         self.assertFalse(sent["hyperparams"]["train_on_inputs"])
         self.assertTrue(sent["idempotency_key"])
+        self.assertNotIn("column_mapping", sent)  # Adaption renames a raw upload's columns: naming ours is refused
         cfg = self.cfg()
         self.assertEqual(cfg["adaption_run_id"], "run-2")
         self.assertEqual(cfg["adaption_training"]["status"], "succeeded")

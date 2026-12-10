@@ -258,10 +258,15 @@ def launch():
             return prev["run_id"]
         return wait(prev["run_id"])
     c = client()
-    print("uploading the training file (raw: prompt -> completion) ...")
-    up = c.datasets.upload_file(training_file(p), name=f"nema-{p}-train-{rep['sha256'][:8]}", processing_mode="raw",
-                                column_mapping={"prompt": "prompt", "completion": "completion"})
-    dataset_id = up.dataset_id
+    name = f"nema-{p}-train-{rep['sha256'][:8]}"
+    # same file already uploaded (e.g. a launch that stopped after the upload): reuse it, do not upload twice
+    dataset_id = next((d.dataset_id for d in list_datasets(c) if d.name == name and d.status == "succeeded"), "")
+    if dataset_id:
+        print(f"reusing the training file already uploaded: dataset {dataset_id}")
+    else:
+        print("uploading the training file (raw: prompt -> completion) ...")
+        dataset_id = c.datasets.upload_file(training_file(p), name=name, processing_mode="raw",
+                                            column_mapping={"prompt": "prompt", "completion": "completion"}).dataset_id
     status = c.datasets.wait_for_completion(dataset_id, timeout=1800)
     if getattr(status, "status", "") != "succeeded":
         fail(f"Adaption could not ingest the training file (dataset `{dataset_id}`, status `{getattr(status, 'status', '?')}`).")
@@ -270,9 +275,10 @@ def launch():
         print("AutoScientist would have chosen:", rec)
     except Exception as e:  # information only
         print("could not read the recommended hyperparameters:", e)
+    # no column_mapping: a raw upload is stored under Adaption's own column names (the upload's mapping already said
+    # which column is the prompt and which the completion); naming ours again is refused with a 400
     run = c.autoscientist.create(dataset_id=dataset_id, model=s["model"], training_method="instruction",
-                                 data_format="chat", column_mapping={"prompt": "prompt", "completion": "completion"},
-                                 hyperparams=s["hyperparams"], max_iterations=s["max_iterations"],
+                                 data_format="chat", hyperparams=s["hyperparams"], max_iterations=s["max_iterations"],
                                  target_win_rate=s["target_win_rate"],
                                  idempotency_key=idempotency_key(rep["sha256"], s))
     record(p, run_id=run.id, dataset_id=dataset_id, sha256=rep["sha256"], status=run.status, settings=s)
