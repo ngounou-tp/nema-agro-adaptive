@@ -136,6 +136,14 @@ class TrainTests(unittest.TestCase):
         with self.assertRaises(SystemExit):
             train.pick_previous(self.fake.datasets.list(limit=100), "agro", ["gone"])
 
+    def test_the_run_is_followed_to_the_augmented_version_it_trained_on(self):
+        ds = lambda i, name, n, day: SimpleNamespace(dataset_id=i, name=name, row_count=n, status="succeeded",  # noqa: E731
+                                                     created_at=f"2026-12-0{day} 09:00:00+00:00")
+        datasets = [ds("5e8b", "ner (augmented)", 31919, 1), ds("7cd5", "ner (augmented)", 31023, 2),
+                    ds("6c41", "ner", 2147, 1), ds("late", "ner (augmented)", 40000, 5)]
+        run = SimpleNamespace(dataset_id="6c41", created_at="2026-12-02 12:00:00+00:00")
+        self.assertEqual(train.trained_version(datasets, run), "7cd5")
+
     def test_stops_when_the_augmented_dataset_is_too_small(self):
         with mock.patch.dict(os.environ, {"MIN_PREVIOUS_ROWS": "31000"}), self.assertRaises(SystemExit):
             train.plan()

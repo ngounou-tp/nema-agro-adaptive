@@ -65,7 +65,19 @@ def last_trained_dataset(c, datasets, p: str) -> str:
         print("could not list AutoScientist runs:", e)
         return ""
     runs.sort(key=lambda r: str(r.completed_at or r.created_at), reverse=True)
-    return runs[0].dataset_id if runs else ""
+    return trained_version(datasets, runs[0]) if runs else ""
+
+
+def trained_version(datasets, run) -> str:
+    """The API links a run to the dataset it was started from (run 1: the 2,147-row 'cameroon_agro_marketplace_ner'),
+    but training used that dataset's newest augmented version existing at the start of the run (the app shows run 1
+    under the 31,023-row '... (augmented)' of 12/02, not the 31,919-row one of 12/01)."""
+    base = next((d for d in datasets if d.dataset_id == run.dataset_id), None)
+    if base is None:
+        return run.dataset_id
+    versions = [d for d in datasets if d.name == f"{base.name} (augmented)" and d.status == "succeeded"
+                and str(d.created_at) <= str(run.created_at)]
+    return max(versions, key=lambda d: str(d.created_at)).dataset_id if versions else run.dataset_id
 
 
 def pick_previous(datasets, p: str, wanted: list[str]) -> list:
