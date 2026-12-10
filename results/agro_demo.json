@@ -1,0 +1,6 @@
+{
+  "space": "https://huggingface.co/spaces/ngounou-tp/nema-agro-demo",
+  "app_url": "https://ngounou-tp-nema-agro-demo.hf.space",
+  "stage": "RUNTIME_ERROR",
+  "zerogpu": true
+}

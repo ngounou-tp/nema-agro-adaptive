@@ -1,0 +1,7 @@
+{
+  "rows": 135,
+  "per_bucket": 15,
+  "batch_size": 2,
+  "load_s": 13.8,
+  "gen_s": 8780.0
+}

@@ -1,0 +1,19 @@
+{
+  "per_bucket": 15,
+  "batch_size": 2,
+  "eval_seconds": 8795,
+  "eval_time": "2 h 27 min",
+  "gpu": "Tesla T4",
+  "gpu_count": 2,
+  "base": "Qwen/Qwen3-4B-Base",
+  "adapter": "ngounou-tp/nema-agro-lora",
+  "commit": "a442d0092889b2f711310d708e3f5819dbf3b2c3",
+  "examples": 135,
+  "trial": {
+    "rows": 45,
+    "per_bucket": 5,
+    "batch_size": 2,
+    "load_s": 14.0,
+    "gen_s": 3227.4
+  }
+}
