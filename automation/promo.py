@@ -177,16 +177,35 @@ Paste a message in French, English or Pidgin and compare with the base model sid
 """
 
 
+def missing_results(p: str) -> list[str]:
+    results = ROOT / "results"
+    return [n for n in (f"{p}_review.json", f"{p}_meta.json", f"{p}_results.md") if not (results / n).exists()]
+
+
+def recover_results(p: str) -> list[str]:
+    """Benchmark results absent from this checkout: download them from the finished Kaggle notebook and review them
+    (the same two steps as the publish job). Returns what is still missing."""
+    if not missing_results(p):
+        return []
+    print("benchmark results not in the repo: downloading them from the Kaggle notebook")
+    from automation import kaggle_eval, review
+    try:
+        kaggle_eval.fetch()
+        review.main()
+    except SystemExit:  # fetch/review already explained the problem on the run summary
+        pass
+    return missing_results(p)
+
+
 def main():
     p = project()
     cfg, st = load_cfg(p), load_state()
     results = ROOT / "results"
-    required = [results / f"{p}_review.json", results / f"{p}_meta.json", results / f"{p}_results.md"]
-    missing = [f.name for f in required if not f.exists()]
+    missing = recover_results(p)
     if missing:
-        fail("Promotion material needs completed benchmark results, but these files are missing: " + ", ".join(missing) +
-             ". Run the Release workflow with stage = publish first, or use the updated demo job which fetches and reviews "
-             "the completed Kaggle benchmark automatically.")
+        fail("Promotion material needs the benchmark results, but these files are missing: " + ", ".join(missing) +
+             ", and the Kaggle notebook could not provide them (see above). When the benchmark has finished, run the "
+             "Release workflow with stage = publish.")
     review = json.loads((results / f"{p}_review.json").read_text())
     meta = json.loads((results / f"{p}_meta.json").read_text())
     lf, df = ROOT / "results" / f"{p}_links.json", ROOT / "results" / f"{p}_demo.json"

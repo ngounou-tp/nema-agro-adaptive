@@ -175,13 +175,9 @@ jobs:
         run: python -m automation.publish_all
       - name: Save results and reports in the repo
         if: always()
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          for f in results/${PROJECT}_*.md results/${PROJECT}_*.json results/release_state.json reports; do [ -e "$f" ] && git add -f "$f"; done
-          git diff --cached --quiet && exit 0
-          git commit -q -m "release(${PROJECT}): benchmark results, review and cards check"
-          for i in 1 2 3; do git pull -q --rebase && git push -q && break; sleep 5; done
+        run: >-
+          bash scripts/save_to_repo.sh "release(${PROJECT}): benchmark results, review and cards check"
+          results/${PROJECT}_*.md results/${PROJECT}_*.json results/release_state.json reports
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -215,25 +211,18 @@ jobs:
           sudo apt-get install -y -qq ffmpeg > /dev/null
       - run: bash scripts/build_all.sh
       - run: python -m automation.resolve
-      # A manual `stage = demo` run starts on a fresh runner. Recover the published
-      # benchmark files instead of assuming a prior job's uncommitted workspace.
-      - name: Recover completed benchmark results for promo material
-        run: |
-          python -m automation.kaggle_eval fetch
-          python -m automation.review
+      # benchmark results come from the repo (saved by the publish job); automation.promo downloads them from the
+      # finished Kaggle notebook itself when they are not there
       - name: Hugging Face Space (ZeroGPU), smoke test, screenshot
         continue-on-error: true
         run: python -m automation.space
       - name: Submission pack, LinkedIn drafts, draft video
         run: python -m automation.promo
       - name: Save in the repo
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          for f in reports results/${PROJECT}_demo.json; do [ -e "$f" ] && git add -f "$f"; done
-          git diff --cached --quiet && exit 0
-          git commit -q -m "release(${PROJECT}): demo, submission pack, LinkedIn drafts"
-          for i in 1 2 3; do git pull -q --rebase && git push -q && break; sleep 5; done
+        if: always()
+        run: >-
+          bash scripts/save_to_repo.sh "release(${PROJECT}): demo, submission pack, LinkedIn drafts"
+          reports results/${PROJECT}_*.md results/${PROJECT}_*.json
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ inputs.project }}-video-and-submission
