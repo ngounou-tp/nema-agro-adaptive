@@ -1,0 +1,8 @@
+{
+  "hf_model": "https://huggingface.co/ngounou-tp/nema-agro-lora",
+  "hf_dataset": "https://huggingface.co/datasets/ngounou-tp/nema-agro-dataset",
+  "kaggle_model": "https://www.kaggle.com/models/patriciatchuinteu/nema-agro",
+  "kaggle_dataset": "https://www.kaggle.com/datasets/patriciatchuinteu/nema-agro-dataset",
+  "kaggle_notebook": "https://www.kaggle.com/code/patriciatchuinteu/nema-agro-eval",
+  "github": "https://github.com/ngounou-tp/nema-agro-adaptive"
+}

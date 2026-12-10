@@ -1,0 +1,14 @@
+{
+  "project": "agro",
+  "hf_user": "ngounou-tp",
+  "kaggle_user": "patriciatchuinteu",
+  "adapter": "ngounou-tp/nema-agro-lora",
+  "base": "Qwen/Qwen3-4B-Base",
+  "kernel_id": "patriciatchuinteu/nema-agro-eval",
+  "kernel_title": "NEMA-Agro eval",
+  "notebook_url": "https://www.kaggle.com/code/patriciatchuinteu/nema-agro-eval",
+  "adaption_run_id": "c993b138-e301-4b08-8918-6855b19d03e5",
+  "adaption_dataset_id": "2cad509f-a2b0-4f26-8da1-6cad7efd5305",
+  "winrate": "90%",
+  "licence_problems": []
+}

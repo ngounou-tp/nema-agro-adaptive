@@ -1,8 +1,8 @@
 {
   "overall": {
-    "base": 0.4237962962962963,
-    "base3shot": 0.5248148148148148,
-    "adapted": 0.6581481481481481
+    "base": 0.620925925925926,
+    "base3shot": 0.6095370370370371,
+    "adapted": 0.9736111111111111
   },
   "gate_passed": true,
   "problems": [],
@@ -11,60 +11,60 @@
   "per_task": {
     "agro_listing_extract": {
       "metric": "field accuracy",
-      "base": 0.4361111111111111,
-      "base3shot": 0.638888888888889,
-      "adapted": 0.8222222222222223,
+      "base": 0.788888888888889,
+      "base3shot": 0.8472222222222222,
+      "adapted": 0.975,
       "json_valid": 1.0,
       "n": 30
     },
     "agro_unit_price": {
       "metric": "all numbers right",
       "base": 0.13333333333333333,
-      "base3shot": 0.2,
-      "adapted": 0.2,
+      "base3shot": 0.3333333333333333,
+      "adapted": 0.9333333333333333,
       "json_valid": 1.0,
       "n": 15
     },
     "agro_coop_ledger": {
       "metric": "member totals right",
-      "base": 0.13333333333333333,
+      "base": 0.4,
       "base3shot": 0.0,
-      "adapted": 0.4666666666666667,
+      "adapted": 0.9333333333333333,
       "json_valid": 1.0,
       "n": 15
     },
     "agro_trace_record": {
       "metric": "field accuracy",
-      "base": 0.7066666666666667,
-      "base3shot": 0.6433333333333333,
-      "adapted": 0.7266666666666667,
+      "base": 0.7366666666666667,
+      "base3shot": 0.8766666666666667,
+      "adapted": 1.0,
       "json_valid": 1.0,
       "n": 30
     },
     "agro_symptom_triage": {
       "metric": "right problem",
-      "base": 0.9333333333333333,
-      "base3shot": 0.8666666666666667,
-      "adapted": 0.9333333333333333,
+      "base": 1.0,
+      "base3shot": 0.9333333333333333,
+      "adapted": 1.0,
       "json_valid": 1.0,
       "n": 15
     },
     "agro_input_safety": {
       "metric": "right safety decision",
-      "base": 0.2,
-      "base3shot": 0.8,
-      "adapted": 0.8,
+      "base": 0.6666666666666666,
+      "base3shot": 0.6666666666666666,
+      "adapted": 1.0,
       "json_valid": 1.0,
       "n": 15
     }
   },
   "striking_pair": {
-    "id": "agro_listing_extract-72050389df71",
+    "id": "agro_listing_extract-6f64fd786ad9",
     "task": "agro_listing_extract",
-    "lang": "en",
-    "message": "Message date: 2026-04-30\nMessage: Selling 8 kilos onions, Ebolowa Available on 9 May. WhatsApp 675 89 62 96",
-    "gold": "{\"available_from\": \"2026-05-09\", \"contact\": \"675896296\", \"currency\": null, \"intent\": \"sell\", \"location\": \"Ebolowa\", \"price\": null, \"price_basis\": null, \"product\": \"onion\", \"quality\": null, \"quantity\": 8, \"quantity_kg\": 8, \"unit\": \"kg\"}",
-    "base": "单位代码：kg（1 kg）；吨（1000 kg）；100kg包（100 kg）；90kg包（90 kg）；65kg包（65 kg）；60kg包（60 kg）；50kg包（50 kg）；25kg包（25 kg）；桶（无固定重量）；盆（无固定重量）；箱（无固定重量）；束（无固定重量）；堆（无固定重量）；升（无固定重量）；20升油桶（无固定重量）；捆（无固定重量）；件（无固定重量）；30托盘（无固定重量）。\n\n任务：agro_listing_extract。阅读市场信息并仅返回一个JSON对象，包含以下键：意图（卖|买），产品，数量，单位，数量_kg，价格，价格基础（每单位|每公斤|总计|null），货币，地点，可用日期（YYYY-MM-DD或null），质量，联系方式。使用参考列表中的产品和单位代码。将相对日期解析为消息日期。数量_kg = 数量 x 每单位千克，仅当单位有固定",
-    "adapted": "```json\n{\n  \"intent\": \"sell\",\n  \"product\": \"onion\",\n  \"quantity\": 8,\n  \"unit\": \"kg\",\n  \"quantity_kg\": 8,\n  \"price\": null,\n  \"price_basis\": null,\n  \"currency\": null,\n  \"location\": \"Ebolowa\",\n  \"available_from\": \"2026-05-09\",\n  \"quality\": null,\n  \"contact\": \"675 89 62 96\"\n}\n```ERSHEY"
+    "lang": "pcm",
+    "message": "Message date: 2026-03-16\nMessage: yams dey for Mundemba, 100 kg, 100000 frs for everything, fresh fresh. E go ready tumoro. WhatsApp 671 59 00 38",
+    "gold": "{\"available_from\": \"2026-03-17\", \"contact\": \"671590038\", \"currency\": \"XAF\", \"intent\": \"sell\", \"location\": \"Mundemba\", \"price\": 100000, \"price_basis\": \"total\", \"product\": \"yam\", \"quality\": \"fresh\", \"quantity\": 100, \"quantity_kg\": 100, \"unit\": \"kg\"}",
+    "base": "{\n  \"intent\": \"sell\",\n  \"product\": \"yam\",\n  \"quantity\": \"100\",\n  \"unit\": \"bag_100kg\",\n  \"quantity_kg\": \"10000\",\n  \"price\": \"100000\",\n  \"price_basis\": \"total\",\n  \"currency\": \"frs\",\n  \"location\": \"Mundemba\",\n  \"available_from\": \"2026-03-16\",\n  \"quality\": \"fresh\",\n  \"contact\": \"671 59 00 38\"\n}",
+    "adapted": "useRalative\n\nuseRalative\n\n{\"available_from\": \"2026-03-17\", \"contact\": \"671590038\", \"currency\": \"XAF\", \"intent\": \"sell\", \"location\": \"Mundemba\", \"price\": 100000, \"price_basis\": \"total\", \"product\": \"yam\", \"quality\": \"fresh\", \"quantity\": 100, \"quantity_kg\": 100, \"unit\": \"kg\"}useRalative"
   }
 }
