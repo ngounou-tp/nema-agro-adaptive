@@ -12,7 +12,7 @@ benchmark, against **62.1%** for the base model and 61.0% for the base model giv
 | Dataset | [huggingface.co/datasets/ngounou-tp/nema-agro-dataset](https://huggingface.co/datasets/ngounou-tp/nema-agro-dataset) · [Kaggle](https://www.kaggle.com/datasets/patriciatchuinteu/nema-agro-dataset) |
 | Benchmark notebook (public, reproducible) | [kaggle.com/code/patriciatchuinteu/nema-agro-eval](https://www.kaggle.com/code/patriciatchuinteu/nema-agro-eval) |
 | Live demo | [huggingface.co/spaces/ngounou-tp/nema-agro-demo](https://huggingface.co/spaces/ngounou-tp/nema-agro-demo) |
-| Demo video | *to be added (see [Open items](#open-items))* |
+| Demo video (3 min) | [youtu.be/1PnlMCTa_yI](https://youtu.be/1PnlMCTa_yI) |
 
 ![Benchmark results per task](assets/agro_results.png)
 
@@ -143,6 +143,20 @@ The tasks need answers that are exactly right, so they are generated rather than
 - The **test set is split off first** (`src/build_dataset.py`): 15% random, plus whole held-out templates, towns and
   items (`test_ood`), plus the 150-question red team. A leakage check on the full prompt runs on every build (0 leaks).
 
+**The seed at a glance** (`src/analyze_dataset.py`, 5,105 training rows and the 948-row test set):
+
+| | |
+| --- | --- |
+| ![Training rows per task, by language](assets/data/task_language.png) | ![Test rows per task, by split](assets/data/test_makeup.png) |
+| ![Offers vs the WFP market price](assets/data/price_gap.png) | ![Pesticide-safety answers, by decision](assets/data/safety_labels.png) |
+
+- French is 50% of the training rows and Pidgin 19%, so Pidgin results rest on fewer examples.
+- 41% of the test set uses towns or message templates never seen in training.
+- Unit-price offers range from below to far above the WFP reference (median +6%; 345 of 868 more than 20% above),
+  so the model sees both fair and inflated offers.
+- 35% of safety answers give the label dose and 65% refuse or refer: always refusing is not a shortcut.
+- In 12% of triage questions the right answer is `unknown`: the model learns to say it does not know.
+
 ### 2. Adaptive Data
 
 The training seed was uploaded to Adaption and adapted with:
@@ -158,6 +172,47 @@ in four cases:
 - it names a held-out town;
 - its JSON is broken (1,573 answers wrapped in prose or code fences were repaired);
 - its keys are wrong for the task.
+
+#### What Adaption Visualize showed, and the fix
+
+Adaption Visualize, run on the augmented data, showed more than the six tasks:
+
+| | |
+| --- | --- |
+| ![Prompts by task label](assets/adaption-visualize/01_task_labels.png) | ![Task label by language](assets/adaption-visualize/02_task_language.png) |
+| ![Completion length by task](assets/adaption-visualize/03_completion_length.png) | ![Most common towns in listings](assets/adaption-visualize/04_listing_locations.png) |
+
+![Price per kg by product](assets/adaption-visualize/05_price_per_kg_outliers.png)
+
+- **Most of the training file was not farm-task data.** Of the 33,984 rows run 2 trained on, 5,105 (15%) are the six
+  tasks; 28,879 (85%) are free-text rows that augmentation added. Visualize labels them "Explain", "Analyze", "PDS"
+  and so on. Many are unrelated to farming in Cameroon: Indian tax invoices, chemistry, accounting audits, crop
+  calendars of other countries. Only 28 name Cameroon.
+- **Their answers are essays**: median 2,753 characters, against 299 for the task answers (chart 03).
+- **Locations and prices look as intended** (charts 04 and 05). Listings are spread over many towns, and prices vary
+  widely on purpose; the unit-price task teaches the model to compare an offer with the market price.
+
+The 97.4% benchmark score still holds, because the test set was frozen before any of this. But those rows teach
+nothing useful to a Cameroonian farmer, so the next training run replaces them (workflow **Train**):
+
+1. **Advisory data written for Cameroon.** Adaption generates farm advice from a written brief
+   (`configs/advisory_prompt_agro.txt`): growing practice by agro-ecological zone, pests, post-harvest, selling,
+   cooperatives, crop residues and climate risk. Answers are short and practical, with strict pesticide rules. There
+   is one request per language (45% French, 30% English, 25% Pidgin), and the domain is locked to agriculture
+   (`automation/advisory.py`).
+2. **Every advisory row is checked** (`src/advisory_quality.py`). A row is rejected when it is off-topic, outside
+   Cameroon's region, essay-length, markdown, about an image, or gives an invented chemical dose. Of run 2's 28,879
+   augmented rows, 111 pass.
+3. **More exact-label rows for the six tasks.** They are generated with new seeds after the test split, so the frozen
+   test set does not change: the six tasks grow from 5,105 to 20,673 rows, and stay the core of the file.
+4. **Quality gates stop the launch before any credits are spent** (`configs/advisory_agro.json`):
+   - the file has at least as many rows as run 2's (34,134);
+   - advisory rows are at most half of it;
+   - at most 40% of the generated rows are rejected;
+   - each language is near its share.
+5. **The training file is charted before training** (`assets/training-data/`), with the same views as Visualize:
+   rows per task and language, answer length, advisory topics, training rows per region of Cameroon. The dataset card
+   shows the same charts for the published file.
 
 ### 3. AutoScientist
 
@@ -235,7 +290,7 @@ python -m venv .venv && . .venv/bin/activate      # Windows: .venv\Scripts\activ
 pip install -r requirements.txt
 bash scripts/build_all.sh                          # generators -> data/build/agro/{train,test}.jsonl, leakage check
 python scripts/smoke_test.py                       # scorer self-check
-python -m unittest discover -s tests              # 130+ tests
+python -m unittest discover -s tests -t .         # 160+ tests
 ```
 
 **Training and release** run as GitHub Actions. They need these repository secrets: `ADAPTION_API_KEY`, `HF_TOKEN`
@@ -243,7 +298,7 @@ python -m unittest discover -s tests              # 130+ tests
 
 | Workflow | What it does |
 | --- | --- |
-| **Train** (`stage = plan`, then `launch`) | builds the training file, checks it keeps all previous data, uploads it to Adaption, runs AutoScientist, waits for the run (continuing past GitHub's 6-hour limit), records the run id, then starts Release. `plan` is free; `launch` uses Adaption credits. A second launch with the same file does not train twice |
+| **Train** (`stage = plan`, then `launch`; `advisory = generate`) | builds the six tasks, generates the advisory data for Cameroon (once: the same brief never charges twice), checks every row, stops on a failed quality gate, charts the training file (`assets/training-data/`), uploads it to Adaption, runs AutoScientist, waits for the run (continuing past GitHub's 6-hour limit), records the run and the measured composition for the cards, then starts Release. `plan` is free and prices the advisory requests; `launch` uses Adaption credits. A second launch with the same file does not train twice |
 | **Release** (`stage = all`) | benchmark on Kaggle, release checks, cards, publish on Hugging Face and Kaggle, offline GGUF build, live demo. `publish`, `demo` and `gguf` re-run one part |
 
 **Benchmark by hand** (GPU):
@@ -261,12 +316,13 @@ python scripts/plot_results.py --project agro       # the chart at the top of th
 | --- | --- |
 | `src/generators/` | task generators with exact labels; `gen_agro_redteam.py` is the test-only safety red team |
 | `src/build_dataset.py` | deduplication, frozen test split, leakage check, export for Adaption |
-| `src/previous_data.py`, `src/merge_adapted.py` | merge and repair of the data that comes back from Adaption, coverage guard |
-| `src/analyze_dataset.py` | dataset charts and findings for the dataset card |
+| `src/previous_data.py`, `src/merge_adapted.py` | the training file: merge and repair of the data that comes back from Adaption, coverage guard, quality gates |
+| `src/advisory_quality.py` | the rules every free-text advisory row must pass |
+| `src/analyze_dataset.py` | dataset charts and findings, for the dataset card and before every training |
 | `src/eval/` | benchmark generation (`run_eval.py`) and scoring (`score.py`) |
 | `src/make_cards.py`, `cards/` | model and dataset cards and their templates |
 | `automation/` | the Train and Release pipelines (Adaption, Kaggle, Hugging Face, GGUF, Space) |
-| `configs/` | Blueprint, Adaptive Data run settings, project settings and training record |
+| `configs/` | Blueprint, advisory brief and settings (`advisory_prompt_agro.txt`, `advisory_agro.json`), Adaptive Data run settings, project settings and training record |
 | `data/lexicon/`, `data/seeds/` | lexicon in fr / en / pcm, WFP prices, symptom table, data from the first training run |
 | `results/` | benchmark results, safety scorecard, side-by-side review, release state |
 | `demo/`, `serve/`, `integration/` | Gradio Space, vLLM server, Laravel and Flutter clients |
@@ -286,13 +342,17 @@ python scripts/plot_results.py --project agro       # the chart at the top of th
   local references.
 - **Benchmark size.** The released benchmark uses 15 examples per task and split, sized to a free T4 budget; the full
   frozen test set has 948 rows.
+- **Free-text advice is not benchmarked.** The benchmark covers the six structured tasks. The advisory rows are checked
+  by rules (`src/advisory_quality.py`), not reviewed by an agronomist. The released model (run 2) was trained on
+  augmented rows that were mostly off-topic (see *What Adaption Visualize showed*), so its free-text answers should not
+  be relied on.
 
 ## Open items
 
 | Item | Status |
 | --- | --- |
-| **Adaption Visualize report** | to do: screenshots of the dataset views (task balance, languages, outliers) go in `assets/adaption-visualize/`, plus a short summary here and a `Visualize` row in `configs/project_agro.json` → `training_steps` |
-| Demo video | to do: link at the top of this page |
+| **Training run 3 (advisory data for Cameroon)** | ready: run **Train** with `stage = plan`, `advisory = generate` (free: prices the advisory requests and shows the checks), then `stage = launch`. Release follows by itself |
+| Adaption Visualize on the new data | after run 3, run Visualize on the new training dataset and replace the charts in `assets/adaption-visualize/` |
 | Live demo redeploy | the Space build fix (adapter loaded on CPU first, as ZeroGPU requires) ships with the next Release run (`stage = demo`) |
 | Real marketplace messages | `data/seeds/manual_listings.csv` is empty; real anonymised messages would become the `test_real` split |
 | Sources of the symptom table | `source_url` and `verified_by` in `data/seeds/symptom_table.csv` are still to be filled |

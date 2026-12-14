@@ -1,10 +1,12 @@
-# Second AutoScientist training run on the improved training file. github.com -> Actions -> "Train" -> Run workflow.
-#   plan   = free: builds the training file, adds every usable row of the previous (augmented) data from your
-#            Adaption account, checks it is at least as large and varied as before, shows what would be launched
-#   launch = SPENDS ADAPTION CREDITS: the same, then uploads the file, trains, waits; when it succeeds, starts
-#            "Release" (stage all)
+# AutoScientist training run on the checked training file. github.com -> Actions -> "Train" -> Run workflow.
+#   plan   = free: builds the training file (six structured tasks with exact labels + the usable earlier rows + the
+#            advisory rows already generated), checks it, draws its charts, shows what would be launched; with
+#            advisory = generate it also prices the advisory requests without making them
+#   launch = SPENDS ADAPTION CREDITS: generates the advisory data if asked (automation/advisory.py), builds and checks
+#            the file (it stops on a failed quality check), uploads it, trains, waits; when it succeeds, starts
+#            "Release" (stage all), which benchmarks the new model and republishes the model, the dataset and the cards
 #   wait   = keep waiting for the run already started (the workflow starts this itself at GitHub's 6-hour limit)
-# Secret: ADAPTION_API_KEY. Details: automation/train.py.
+# Secret: ADAPTION_API_KEY. Details: automation/train.py, automation/advisory.py, src/previous_data.py.
 name: Train
 
 on:
@@ -15,6 +17,15 @@ on:
         type: choice
         options: [plan, launch, wait]
         default: plan
+      advisory:
+        description: "Advisory data for Cameroon (configs/advisory_prompt_agro.txt): generate = make it if not made yet (on plan: price only) | reuse = only the data already made | none = without it (the file is then smaller than run 2's, so launch stops at the size check)"
+        type: choice
+        options: [generate, reuse, none]
+        default: generate
+      advisory_rows:
+        description: "Advisory rows to generate, all languages together (empty = configs/advisory_agro.json)"
+        required: false
+        default: ""
       previous_dataset_id:
         description: "Adaption id of the augmented dataset to keep (empty = the one your last AutoScientist run trained on; several: comma-separated)"
         required: false
@@ -59,6 +70,9 @@ concurrency:
 env:
   PROJECT: agro
   ADAPTION_API_KEY: ${{ secrets.ADAPTION_API_KEY }}
+  TRAIN_STAGE: ${{ inputs.stage }}
+  ADVISORY: ${{ inputs.advisory }}
+  ADVISORY_ROWS: ${{ inputs.advisory_rows }}
   PREVIOUS_DATASET_ID: ${{ inputs.previous_dataset_id }}
   MIN_PREVIOUS_ROWS: ${{ inputs.min_previous_rows }}
   TRAIN_MODEL: ${{ inputs.model }}
@@ -67,28 +81,46 @@ env:
   THEN_RELEASE: ${{ inputs.then_release }}
   FORCE_RETRAIN: ${{ inputs.force_retrain }}
   RUN_ID: ${{ inputs.run_id }}
+  TRAINING_CHARTS: "true"   # automation/train.py draws the training file's charts before uploading it
   GITHUB_TOKEN: ${{ github.token }}
   PYTHONUNBUFFERED: "1"
 
 jobs:
   train:
-    name: AutoScientist (${{ inputs.stage }})
+    name: AutoScientist (${{ inputs.stage }}, advisory ${{ inputs.advisory }})
     runs-on: ubuntu-latest
     timeout-minutes: 350
     steps:
+      - name: Note the start time (waits hand over to a new run before GitHub's 6-hour limit)
+        run: echo "JOB_STARTED=$(date +%s)" >> "$GITHUB_ENV"
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
       - run: pip install -q -r requirements.txt adaption
-      - name: Build the training file (worked steps, train-only rows, previous training rows, leakage check)
+      - name: Build the six structured tasks (exact labels, train-only extras, previous training rows, leakage check)
         run: bash scripts/build_all.sh
-      - name: AutoScientist ${{ inputs.stage }}
+      - name: Advisory data (Adaption Adaptive Data, from configs/advisory_prompt_agro.txt)
+        id: advisory
+        if: inputs.stage != 'wait'
+        # on plan, "generate" only prices the requests: nothing is made or charged
+        run: python -m automation.advisory ${{ inputs.stage == 'plan' && inputs.advisory == 'generate' && 'estimate' || inputs.advisory }}
+      - name: AutoScientist ${{ inputs.stage }} (draws the training file's charts in assets/training-data before uploading)
         id: train
+        if: inputs.stage == 'wait' || steps.advisory.outputs.state == 'ready'
         run: python -m automation.train ${{ inputs.stage }}
-      - name: Save the run id in the repo
+      - uses: actions/upload-artifact@v4
+        if: always() && inputs.stage != 'wait'
+        with:
+          name: agro-training-file
+          path: |
+            assets/training-data
+            data/build/agro/train_upload_report.json
+          if-no-files-found: ignore
+      - name: Save the run id, the advisory datasets and the charts in the repo
         if: always() && inputs.stage != 'plan'
         run: >-
           bash scripts/save_to_repo.sh "train(${PROJECT}): AutoScientist run" configs/project_${PROJECT}.json
+          assets/training-data
       - name: Start Release (copy the new adapter, benchmark, republish)
-        if: steps.train.outputs.state == 'succeeded' && inputs.then_release
+        if: ${{ !cancelled() && steps.train.outputs.state == 'succeeded' && inputs.then_release }}
         run: python -m automation.train release

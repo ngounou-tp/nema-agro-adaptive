@@ -9,6 +9,12 @@ python -m src.generators.gen_agro_redteam --n 150   # test only: pesticide-safet
 # train only (added after the split, never in the test set): more arithmetic practice, harder safety wording
 python -m src.generators.gen_agro_calc --n 1200 --seed 12 --out data/build/gen_agro_calc_extra.jsonl
 python -m src.generators.gen_agro_safety_hard --n 360
+# train only, new seeds: more exact-label rows for the six tasks, so they stay the core of the training file next to
+# the advisory rows (about 16,000 new prompts; repeats, test prompts and held-out towns/templates are skipped)
+python -m src.generators.gen_marketplace --n 8000 --seed 17 --out data/build/gen_marketplace_extra.jsonl
+python -m src.generators.gen_agro_calc --n 6000 --seed 19 --out data/build/gen_agro_calc_extra2.jsonl
+python -m src.generators.gen_agro_knowledge --n 3000 --seed 23 --out data/build/gen_agro_knowledge_extra.jsonl
+python -m src.generators.gen_agro_safety_hard --n 1000 --seed 43 --out data/build/gen_agro_safety_hard_extra.jsonl
 python -m src.build_dataset --project agro > /dev/null
 python -c "import json
 s = json.load(open('data/build/agro/stats.json'))

@@ -11,11 +11,15 @@ What changed since the first run (measured on the Kaggle benchmark, see results/
   * a learning rate suited to LoRA (1e-4; the first run used 1e-5 and stopped after 1 of 3 iterations) and loss on
     the answers only (the prompts are long reference tables: learning to repeat them is wasted capacity).
 
-Nothing the previous model learned from is dropped: the training file keeps the 2,147 rows run 1 trained on
-(scripts/build_all.sh) and every usable row of the augmented Adaptive Data dataset on the Adaption account (31,000+
-rows, downloaded here by prepare()). The launch stops if the result is smaller or less varied than that data, in
-total, per task, per language or per task + language (src/previous_data.py). Rows are left out only when they are in
-the test set, name a held-out town, or carry a damaged label.
+The training file (prepare(), src/previous_data.py) is:
+  * the six structured tasks with exact labels: generators, train-only extras and the 2,147 rows run 1 trained on
+    (scripts/build_all.sh);
+  * the usable rows of run 1's augmented Adaptive Data dataset (31,000+ rows on the Adaption account);
+  * the advisory rows Adaption generated for Cameroon from configs/advisory_prompt_<p>.txt (automation/advisory.py,
+    workflow input "advisory").
+Rows are left out when they are in the test set, name a held-out town, carry a damaged label, or (advisory rows)
+break the advisory rules of src/advisory_quality.py. The launch stops if the result is smaller or less varied than the
+earlier data, or fails a quality gate (size, advisory share, rejected rows, languages: configs/advisory_<p>.json).
 
 The file is uploaded as-is ("raw"), not through Adaptive Data again: rewriting would risk changing the worked numbers.
 After the run succeeds, its id is saved in configs/project_<p>.json and `release` starts the Release workflow (stage
@@ -29,7 +33,7 @@ import os
 import sys
 import time
 
-from automation.common import ROOT, env, fail, gh_output, gh_summary, is_placeholder, load_cfg, project, save_cfg
+from automation.common import ROOT, deadline as job_deadline, env, fail, gh_output, gh_summary, is_placeholder, load_cfg, project, save_cfg
 
 DEFAULT_MODEL = "Qwen/Qwen3-4B-Base"
 WAIT_MIN = 330
@@ -91,7 +95,7 @@ def pick_previous(datasets, p: str, wanted: list[str]) -> list:
         if missing:
             fail("These Adaption datasets were not found on the account: " + ", ".join(f"`{m}`" for m in missing))
         return found
-    own = f"nema-{p}-train-"
+    own = (f"nema-{p}-train-", f"nema-{p}-advisory-")  # files this workflow uploaded, data it generated itself
     usable = [d for d in datasets if d.status == "succeeded" and (d.row_count or 0) > 0
               and not (d.name or "").startswith(own)]
     return [max(usable, key=lambda d: d.row_count)] if usable else []
@@ -118,9 +122,11 @@ def download_dataset(c, dataset_id: str, path) -> list[str]:
         fail(f"The download of dataset `{dataset_id}` is not JSON lines (first line: {first[:200]!r}).")
 
 
-def prepare(p: str, c) -> dict:
-    """Write training_file(p): the new rows + every usable previous row. Blocks when the result would be smaller or
-    less varied than the previous data (src/previous_data.coverage)."""
+def prepare(p: str, c, strict: bool = False) -> dict:
+    """Write training_file(p): the new rows + the usable previous rows + the advisory rows. Blocks when the result
+    would be smaller or less varied than the previous data (src/previous_data.coverage) and, when `strict` (launch),
+    when it fails a quality gate (src/previous_data.quality_gates)."""
+    from automation.advisory import recorded_ids
     from src.previous_data import main as merge_previous
     datasets = list_datasets(c)
     wanted = [x.strip() for x in env("PREVIOUS_DATASET_ID").split(",") if x.strip()]
@@ -132,23 +138,57 @@ def prepare(p: str, c) -> dict:
     if sum(d.row_count or 0 for d in chosen) < minimum:
         fail(f"No augmented dataset with at least {minimum} rows on the Adaption account.\n\n{datasets_table(datasets, chosen)}"
              "\n\nType its id in the **previous_dataset_id** box (several: comma-separated) and run again.")
-    paths, columns = [], {}
+    paths, advisory, columns = [], [], {}
     for d in chosen:
         path = ROOT / "data" / "build" / p / f"previous_{d.dataset_id}.jsonl"
         columns[d.dataset_id] = download_dataset(c, d.dataset_id, path)
         paths.append(str(path))
-    if paths:
-        report = merge_previous(p, paths, str(training_file(p)))
-    else:
-        training_file(p).write_bytes(seed_file(p).read_bytes())
-        report = {"previous_rows": 0, "previous_kept": 0, "dropped": {}, "coverage_problems": []}
+    for dataset_id in recorded_ids(p):
+        path = ROOT / "data" / "build" / p / f"advisory_{dataset_id}.jsonl"
+        columns[dataset_id] = download_dataset(c, dataset_id, path)
+        advisory.append(str(path))
+    from src.previous_data import load_quality
+    quality = load_quality(p)
+    if env("ADVISORY", "none") == "none":  # no advisory data asked for: its gates do not apply (the size floor does)
+        quality = {**quality, "min_advisory_rows": 0, "language_targets": {}}
+    report = merge_previous(p, paths, str(training_file(p)), advisory, quality)
     report.update(datasets_md=datasets_table(datasets, chosen), columns=columns)
-    if report["coverage_problems"] and env("ALLOW_SMALLER", "false") != "true":
+    allow_smaller = env("ALLOW_SMALLER", "false") == "true"
+    if report["coverage_problems"] and not allow_smaller:
         fail("The new training file would be smaller or less varied than the previous data:\n\n- "
              + "\n- ".join(report["coverage_problems"])
              + f"\n\nRows left out of the previous data, and why: {report['dropped'] or 'none'}.\n\n"
              + report["datasets_md"])
+    gates = [g for g in report["gate_problems"] if not (allow_smaller and g.startswith("the training file has"))]
+    if gates and strict:
+        fail("The training file fails the quality checks (configs/advisory_" + p + ".json -> quality):\n\n- "
+             + "\n- ".join(gates) + "\n\n" + composition_md(report))
     return report
+
+
+def composition_md(r: dict) -> str:
+    """What the training file is made of, for the run summary page."""
+    if "advisory" not in r:
+        return ""
+    adv = r["advisory"]
+    gen = adv["generated"]
+    langs = ", ".join(f"{k} {v:.0%}" for k, v in adv["languages"].items()) or "-"
+    topics = ", ".join(f"{k} {v}" for k, v in sorted(adv["topics"].items(), key=lambda kv: -kv[1])) or "-"
+    lines = ["### Training file composition", "", "| | |", "|---|---|",
+             f"| Rows | {r['final_rows']} |",
+             "| By source | " + ", ".join(f"{k} {v}" for k, v in r["by_source"].items()) + " |",
+             "| By task | " + ", ".join(f"{k.replace('agro_', '')} {v}" for k, v in r["by_task"].items()) + " |",
+             f"| Advisory rows | {adv['rows']} ({adv['rows'] / max(r['final_rows'], 1):.0%} of the file; {adv['capped']} "
+             f"left out by the share cap) |",
+             f"| Advisory languages | {langs} |", f"| Advisory topics (keyword match) | {topics} |",
+             f"| Generated advisory rows | {gen['rows']} made, {gen['kept']} kept; rejected: {gen['why'] or 'none'} |",
+             f"| Earlier augmented rows | {r['previous_rows']} downloaded, {r['previous_kept']} kept; left out: "
+             f"{r['dropped'] or 'none'} |"]
+    if r.get("gate_problems"):
+        lines += ["", "**Quality checks that stop the launch:**", "", *[f"- {g}" for g in r["gate_problems"]]]
+    if r.get("gate_warnings"):
+        lines += ["", "Warnings:", "", *[f"- {w}" for w in r["gate_warnings"]]]
+    return "\n".join(lines)
 
 
 def file_report(path) -> dict:
@@ -230,7 +270,7 @@ def record(p: str, **kv) -> dict:
     return cfg["adaption_training"]
 
 
-def plan():
+def plan(strict: bool = False):
     p = project()
     cfg = load_cfg(p)
     s = settings(cfg)
@@ -238,18 +278,45 @@ def plan():
     c = client()
     m = check_model(c, s["model"])
     print(f"model ok: {m.id} ({m.api_model_size or '?'}; methods {m.methods}; trains on reasoning traces: {m.train_with_reasoning})")
-    pr = prepare(p, c)
+    pr = prepare(p, c, strict)
     rep = file_report(training_file(p))
+    rep["composition"] = composition_record(pr)
+    chart_training_file(p)
     prev = cfg.get("adaption_training") if cfg.get("adaption_training", {}).get("sha256") == rep["sha256"] else None
-    gh_summary(plan_table(p, rep, s, prev) + previous_md(pr) + "\n\nNothing was spent. To train, run the **Train** "
-               "workflow again with stage **launch**. It uses Adaption credits, roughly in proportion to the number of "
-               "rows above times the iterations; the Adaption app shows the cost.")
+    gh_summary(plan_table(p, rep, s, prev) + "\n\n" + composition_md(pr) + previous_md(pr)
+               + "\n\nNothing was spent. To train, run the **Train** workflow again with stage **launch**. It uses "
+               "Adaption credits, roughly in proportion to the number of rows above times the iterations; the Adaption "
+               "app shows the cost." + ("" if not pr.get("gate_problems") else
+                                       " **The launch would stop now: see the quality checks above.**"))
     return rep, s, prev
+
+
+def chart_training_file(p: str) -> None:
+    """Charts and findings of the file about to be trained on (assets/training-data/), drawn before anything is
+    uploaded. Turned on by the workflow (TRAINING_CHARTS=true); a failure only leaves the charts out."""
+    if env("TRAINING_CHARTS", "false") != "true":
+        return
+    import subprocess
+    r = subprocess.run([sys.executable, "-m", "src.analyze_dataset", "--project", p, "--file", str(training_file(p)),
+                        "--out", str(ROOT / "assets" / "training-data")], cwd=ROOT)
+    if r.returncode:
+        print(f"::warning::the training-file charts failed (exit {r.returncode}); training goes on without them")
+
+
+def composition_record(pr: dict) -> dict:
+    """The measured make-up of the training file, kept with the run (the model card is written from it)."""
+    if "advisory" not in pr:
+        return {}
+    adv = pr["advisory"]
+    return {"rows": pr["final_rows"], "by_task": pr["by_task"], "by_source": pr["by_source"],
+            "advisory_rows": adv["rows"], "advisory_languages": {k: round(v, 3) for k, v in adv["languages"].items()},
+            "advisory_generated": adv["generated"]["rows"], "advisory_generated_kept": adv["generated"]["kept"],
+            "earlier_augmented": pr["previous_rows"], "earlier_augmented_kept": pr["previous_kept"]}
 
 
 def launch():
     p = project()
-    rep, s, prev = plan()
+    rep, s, prev = plan(strict=True)
     if prev and prev.get("status") in ("pending", "running", "succeeded") and env("FORCE_RETRAIN", "false") != "true":
         if prev["status"] == "succeeded":
             gh_summary(f"This exact training file was already trained: run `{prev['run_id']}`. Nothing launched. "
@@ -281,7 +348,8 @@ def launch():
                                  data_format="chat", hyperparams=s["hyperparams"], max_iterations=s["max_iterations"],
                                  target_win_rate=s["target_win_rate"],
                                  idempotency_key=idempotency_key(rep["sha256"], s))
-    record(p, run_id=run.id, dataset_id=dataset_id, sha256=rep["sha256"], status=run.status, settings=s)
+    record(p, run_id=run.id, dataset_id=dataset_id, sha256=rep["sha256"], status=run.status, settings=s,
+           composition=rep.get("composition", {}))
     gh_output(run_id=run.id)
     gh_summary(f"AutoScientist run `{run.id}` started on `{run.model}` (dataset `{dataset_id}`).")
     return wait(run.id)
@@ -293,7 +361,7 @@ def wait(run_id: str = ""):
     if not run_id:
         fail("No AutoScientist run to wait for: run the Train workflow with stage **launch** first.")
     c = client()
-    deadline = time.time() + float(env("WAIT_MIN", str(WAIT_MIN))) * 60
+    deadline = job_deadline(float(env("WAIT_MIN", str(WAIT_MIN))))
     last = None
     while True:
         run = c.autoscientist.get(run_id)
@@ -320,8 +388,62 @@ def wait(run_id: str = ""):
     return finish(p, run_id, run)
 
 
+COMPOSITION_STEP = "Training file"
+INVENT_STEP = "Invent (advisory data)"
+
+
+def training_steps_rows(comp: dict, advisory: dict) -> list[list[str]]:
+    """The model card's rows for the training file of the run that succeeded, from what was measured at launch."""
+    if not comp:
+        return []
+    six = sum(v for k, v in comp["by_task"].items() if k != "advisory")
+    langs = ", ".join(f"{k} {v:.0%}" for k, v in comp.get("advisory_languages", {}).items())
+    rows = [[COMPOSITION_STEP, "this repo (src/previous_data.py, measured at launch)",
+             f"{comp['rows']} rows: {six} structured rows with exact labels and {comp['advisory_rows']} advisory rows "
+             f"({langs or 'no language data'}). Of run 1's {comp['earlier_augmented']} augmented rows, "
+             f"{comp['earlier_augmented_kept']} passed the checks (test-set overlap, held-out towns, damaged labels, "
+             "advisory rules in src/advisory_quality.py)."]]
+    if comp.get("advisory_generated"):
+        parts = advisory.get("parts", {})
+        rows.append([INVENT_STEP, "Adaptive Data",
+                     f"Farm advice for Cameroon generated from {advisory.get('prompt_file', 'the advisory brief')}, one "
+                     f"request per language ({', '.join(f'{k} {v.get('rows_requested')}' for k, v in parts.items())} rows "
+                     f"requested, domain {', '.join(advisory.get('domains', []))}): {comp['advisory_generated']} rows "
+                     f"made, {comp['advisory_generated_kept']} passed the advisory checks."])
+    return rows
+
+
+def how_made_text(comp: dict, advisory: dict) -> str:
+    """The dataset card's "how it was made", for the training file of the run that succeeded (measured at launch)."""
+    six = sum(v for k, v in comp["by_task"].items() if k != "advisory")
+    steps = [
+        "Python generators (src/generators/) produced messages and tables with exact labels in fr/en/pcm.",
+        "A test set was split off and frozen before any upload (15% random + held-out templates, towns, items + red "
+        "team); extra training-only rows were generated with new seeds afterwards, so the test set never changed."]
+    if comp.get("advisory_generated"):
+        steps.append(f"Free-text advice for Cameroon was generated by Adaption Adaptive Data from "
+                     f"{advisory.get('prompt_file', 'a written brief')}, one request per language (French, English, "
+                     "Pidgin).")
+    steps += [
+        "Every row was checked before training (src/previous_data.py, src/advisory_quality.py): rows overlapping the "
+        "test set, naming a held-out town or carrying a damaged label were removed, and advisory rows had to be "
+        f"on-topic, short, plain text and free of invented chemical doses. Of run 1's {comp['earlier_augmented']} "
+        f"augmented rows, {comp['earlier_augmented_kept']} passed.",
+        f"The training file: {comp['rows']} rows, {six} structured rows with exact labels and {comp['advisory_rows']} "
+        "advisory rows."]
+    return "\n".join(f"{i}. {s}" for i, s in enumerate(steps, 1))
+
+
 def finish(p: str, run_id: str, run=None):
-    record(p, run_id=run_id, status="succeeded")
+    rec = record(p, run_id=run_id, status="succeeded")
+    cfg = load_cfg(p)
+    comp = rec.get("composition", {})
+    new_rows = training_steps_rows(comp, cfg.get("advisory_data", {}))
+    if new_rows:
+        names = {r[0] for r in new_rows}
+        cfg["training_steps"] = [r for r in cfg.get("training_steps", []) if r[0] not in names] + new_rows
+        cfg["how_made"] = how_made_text(comp, cfg.get("advisory_data", {}))
+        save_cfg(p, cfg)
     gh_output(state="succeeded", run_id=run_id)
     won = f", best win rate {run.best_win_rate:.0%}" if run is not None and run.best_win_rate is not None else ""
     gh_summary(f"### Training finished\n\nAutoScientist run `{run_id}` succeeded{won}. "

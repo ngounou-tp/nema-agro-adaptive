@@ -1,12 +1,19 @@
-"""Analyse & visualise the dataset at every release: charts and data-backed findings for the dataset card.
+"""Analyse & visualise the dataset: charts and data-backed findings, for the dataset card and before every training.
 
-Reads the training file that is actually published (final_train.jsonl when Adaption's adapted data was downloaded,
-else the seed train.jsonl) and the frozen test set. Writes to data/build/<p>/analysis/:
-    task_language.png  training rows per task, split by language
-    test_makeup.png    test rows per task, split by test split (incl. the pesticide red team)
-    price_gap.png      unit-price questions: offer price vs the WFP market reference
-    safety_labels.png  what the pesticide-safety answers teach (label dose / refuse / not registered / medical help)
-    insights.md        findings with their numbers, the charts, and the same numbers as tables
+Reads a training file and the frozen test set:
+  * at release (default): the file that is published (final_train.jsonl when the trained data was downloaded from
+    Adaption, else the seed train.jsonl) -> data/build/<p>/analysis/, shown in the dataset card;
+  * before training (workflow "Train"): --file data/build/<p>/train_upload.jsonl --out assets/training-data, so the
+    file can be checked before any credits are spent.
+Writes:
+    task_language.png     training rows per task, split by language
+    test_makeup.png       test rows per task, split by test split (incl. the pesticide red team)
+    price_gap.png         unit-price questions: offer price vs the WFP market reference
+    safety_labels.png     what the pesticide-safety answers teach (label dose / refuse / not registered / medical help)
+    answer_length.png     answer length per task (median and 90th percentile), with the advisory limit
+    regions.png           training rows naming a town, per region of Cameroon (data/lexicon/agro_lexicon.json)
+    advisory_topics.png   advisory rows per topic (keyword match, src/advisory_quality.py), when there are any
+    insights.md           findings with their numbers, the charts, and the same numbers as tables
 
 Every number comes from the files; nothing is estimated. Run:  python -m src.analyze_dataset --project agro
 """
@@ -19,7 +26,8 @@ from collections import Counter, defaultdict
 from pathlib import Path
 from statistics import median
 
-from src.common import BUILD, read_jsonl
+from src import advisory_quality
+from src.common import BUILD, LEXICON, load_json, read_jsonl
 
 # reference categorical palette (dataviz skill), validated: fixed order, light surface
 SURFACE, TEXT, TEXT_2, GRID = "#ffffff", "#191919", "#666666", "#e6e6e6"
@@ -48,13 +56,42 @@ def _nested(rows, key):
     return {t: dict(c) for t, c in out.items()}
 
 
-def compute_facts(train: list[dict], test: list[dict], leaks: int) -> dict:
+def _percentile(values, q):
+    if not values:
+        return 0
+    s = sorted(values)
+    return s[min(len(s) - 1, int(q * len(s)))]
+
+
+def town_regions() -> dict[str, str]:
+    """Town -> region of Cameroon, from the lexicon (data/lexicon/agro_lexicon.json -> places)."""
+    places = load_json(LEXICON / "agro_lexicon.json").get("places", {})
+    return {town: region for region, towns in places.items() for town in towns}
+
+
+def regions_named(rows, towns: dict[str, str]) -> dict[str, int]:
+    """Training rows naming at least one town of each region (a row naming two regions counts for both)."""
+    if not towns:
+        return {}
+    pattern = re.compile(r"\b(" + "|".join(re.escape(t) for t in sorted(towns, key=len, reverse=True)) + r")\b")
+    out = Counter()
+    for r in rows:
+        found = {towns[m] for m in pattern.findall(r.get("prompt") or "")}
+        out.update(found)
+    return dict(out)
+
+
+def compute_facts(train: list[dict], test: list[dict], leaks: int, towns: dict[str, str] | None = None,
+                  merge_report: dict | None = None) -> dict:
     by_task = defaultdict(list)
+    lengths = defaultdict(list)
     for r in train:
         by_task[r.get("task") or "other"].append(_gold(r))
+        lengths[r.get("task") or "other"].append(len(r.get("completion") or ""))
     gaps = [g["difference_pct"] for g in by_task["agro_unit_price"] if isinstance(g.get("difference_pct"), (int, float))]
     triage = [g.get("problem") for g in by_task["agro_symptom_triage"] if g.get("problem")]
     intents = [g.get("intent") for g in by_task["agro_listing_extract"] if g.get("intent")]
+    advisory = [r for r in train if r.get("task") == "advisory"]
     return {
         "n_train": len(train), "n_test": len(test), "leaks": leaks,
         "train_task_lang": _nested(train, "lang"), "test_task_split": _nested(test, "split"),
@@ -64,6 +101,15 @@ def compute_facts(train: list[dict], test: list[dict], leaks: int) -> dict:
         "safety_decisions": dict(Counter(g.get("decision") for g in by_task["agro_input_safety"] if g.get("decision"))),
         "triage_unknown_share": (triage.count("unknown") / len(triage)) if triage else None,
         "listing_sell_share": (intents.count("sell") / len(intents)) if intents else None,
+        "answer_length": {t: {"median": int(median(v)), "p90": _percentile(v, 0.9), "max": max(v)}
+                          for t, v in lengths.items() if v},
+        "n_advisory": len(advisory),
+        "advisory_lang": advisory_quality.language_mix(advisory) if advisory else {},
+        "advisory_topics": dict(Counter(advisory_quality.topic_of(f"{r.get('prompt', '')} {r.get('completion', '')}")
+                                        for r in advisory)),
+        "advisory_rule_breaks": sum(advisory_quality.problem(r) is not None for r in advisory),
+        "regions": regions_named(train, towns or {}),
+        "merge": merge_report or {},
     }
 
 
@@ -101,6 +147,33 @@ def findings(f: dict) -> list[str]:
     if f["listing_sell_share"] is not None:
         out.append(f"Marketplace messages: {_pct(f['listing_sell_share'])} sell offers, "
                    f"{_pct(1 - f['listing_sell_share'])} buy requests.")
+    na = f.get("n_advisory", 0)
+    if na:
+        mix = ", ".join(f"{LANG_NAMES.get(k, k)} {_pct(v)}" for k, v in sorted(f["advisory_lang"].items(), key=lambda kv: -kv[1]))
+        topics = f["advisory_topics"]
+        top = max(topics, key=topics.get)
+        low = min(topics, key=topics.get)
+        out.append(f"{na} free-text advisory rows ({_pct(na / n)} of the file): {mix}. Topics (keyword match): most on "
+                   f"{top} ({topics[top]}), fewest on {low} ({topics[low]}).")
+        out.append(f"{f['advisory_rule_breaks']} advisory rows break the advisory rules (off-topic, essay-length, "
+                   "markdown, invented chemical dose; src/advisory_quality.py).")
+        lengths = f["answer_length"].get("advisory")
+        if lengths:
+            out.append(f"Advisory answers: median {lengths['median']} characters, 90% under {lengths['p90']}.")
+    gen = (f.get("merge") or {}).get("advisory", {}).get("generated", {})
+    if gen.get("rows"):
+        out.append(f"Of {gen['rows']} advisory rows generated by Adaption, {gen['kept']} passed the checks; "
+                   f"rejected: {', '.join(f'{k.split(':')[-1]} {v}' for k, v in gen['why'].items()) or 'none'}.")
+    m = f.get("merge") or {}
+    if m.get("previous_rows"):
+        out.append(f"Of the {m['previous_rows']} rows of the first augmented dataset, {m['previous_kept']} passed the "
+                   "checks; the others were off-topic, outside Cameroon's region, essay-length or damaged.")
+    regions = f.get("regions") or {}
+    if regions:
+        named = sum(regions.values())
+        top = sorted(regions.items(), key=lambda kv: -kv[1])
+        out.append(f"Rows naming a town cover {len(regions)} of Cameroon's 10 regions; most: {top[0][0]} ({top[0][1]}), "
+                   f"fewest: {top[-1][0]} ({top[-1][1]}) of {named} town mentions.")
     split = f["test_split"]
     nt = f["n_test"] or 1
     out.append(f"Test set: {f['n_test']} rows, {_pct(split.get('test_ood', 0) / nt)} on towns or message templates "
@@ -182,6 +255,27 @@ def _ranked(path, counts, names, title, plt):
     plt.close(fig)
 
 
+def _lengths(path, lengths, limit, plt):
+    tasks = sorted(lengths, key=lambda t: lengths[t]["median"])
+    fig, ax = _axes(plt, 0.5 * len(tasks) + 1.6)
+    med = [lengths[t]["median"] for t in tasks]
+    p90 = [lengths[t]["p90"] for t in tasks]
+    ax.barh(tasks, p90, color=GRID, height=0.6, label="90th percentile")
+    ax.barh(tasks, med, color=SERIES[0], height=0.6, label="median")
+    for y, (m, p) in enumerate(zip(med, p90)):
+        ax.text(p, y, f"  {m} / {p}", va="center", fontsize=8, color=TEXT_2)
+    if "advisory" in lengths:
+        ax.axvline(limit, color=SERIES[1], linewidth=1)
+        ax.text(limit, len(tasks) - 0.4, f" advisory limit ({limit})", fontsize=8, color=SERIES[1], va="bottom")
+    ax.set_xlabel("Answer length (characters)", color=TEXT_2, fontsize=9)
+    ax.set_title("Answer length per task: median and 90th percentile", loc="left", color=TEXT, fontsize=11)
+    ax.legend(loc="lower right", frameon=False, fontsize=8, labelcolor=TEXT)
+    ax.tick_params(axis="y", labelcolor=TEXT)
+    fig.tight_layout()
+    fig.savefig(path, facecolor=SURFACE)
+    plt.close(fig)
+
+
 def _table(nested, order, names, first="Task"):
     keys = [k for k in order if any(k in c for c in nested.values())] + sorted(
         {k for c in nested.values() for k in c} - set(order))
@@ -191,43 +285,68 @@ def _table(nested, order, names, first="Task"):
     return "\n".join([head, "| " + " | ".join(["---"] * (len(keys) + 2)) + " |", *rows])
 
 
-def write_report(facts: dict, out: Path, source: str) -> None:
+def write_report(facts: dict, out: Path, source: str, prefix: str = "analysis/") -> None:
+    """Charts + insights.md in `out`; the markdown links the charts as `prefix` + name (the dataset card keeps them in
+    an analysis/ folder; a folder of its own, like assets/training-data/, links them by name: prefix "")."""
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
 
     out.mkdir(parents=True, exist_ok=True)
     langs, splits = list(LANG_NAMES), list(SPLIT_NAMES)
+    limit = advisory_quality.MAX_CHARS
     _stacked(out / "task_language.png", facts["train_task_lang"], langs, LANG_NAMES, "Training rows per task, by language", plt)
     _stacked(out / "test_makeup.png", facts["test_task_split"], splits, SPLIT_NAMES, "Test rows per task, by test split", plt)
     _price_gap(out / "price_gap.png", facts["price_gaps"], plt)
     _ranked(out / "safety_labels.png", facts["safety_decisions"], DECISION_NAMES,
             "Pesticide-safety training answers, by decision", plt)
-    md = [f"Computed by `src/analyze_dataset.py` from the {source} and the frozen test set at release time.", "",
+    _lengths(out / "answer_length.png", facts["answer_length"], limit, plt)
+    if facts["regions"]:
+        _ranked(out / "regions.png", facts["regions"], {}, "Training rows naming a town, per region of Cameroon", plt)
+    if facts["advisory_topics"]:
+        _ranked(out / "advisory_topics.png", facts["advisory_topics"], {}, "Advisory rows per topic (keyword match)", plt)
+    md = [f"Computed by `src/analyze_dataset.py` from the {source} and the frozen test set.", "",
           *[f"- {x}" for x in findings(facts)], "",
-          "![Training rows per task, by language](analysis/task_language.png)", "",
+          f"![Training rows per task, by language]({prefix}task_language.png)", "",
           _table(facts["train_task_lang"], langs, LANG_NAMES), "",
-          "![Test rows per task, by test split](analysis/test_makeup.png)", "",
-          _table(facts["test_task_split"], splits, SPLIT_NAMES), "",
-          "![Unit-price questions vs the WFP market price](analysis/price_gap.png)", "",
-          "![Pesticide-safety training answers, by decision](analysis/safety_labels.png)", "",
-          "| Decision | Training answers |", "| --- | --- |",
-          *[f"| {DECISION_NAMES.get(k, k)} | {v} |" for k, v in sorted(facts["safety_decisions"].items())]]
+          f"![Answer length per task]({prefix}answer_length.png)", ""]
+    if facts["advisory_topics"]:
+        md += [f"![Advisory rows per topic]({prefix}advisory_topics.png)", "",
+               "| Topic | Advisory rows |", "| --- | --- |",
+               *[f"| {k} | {v} |" for k, v in sorted(facts["advisory_topics"].items(), key=lambda kv: -kv[1])], ""]
+    if facts["regions"]:
+        md += [f"![Training rows naming a town, per region of Cameroon]({prefix}regions.png)", ""]
+    md += [f"![Test rows per task, by test split]({prefix}test_makeup.png)", "",
+           _table(facts["test_task_split"], splits, SPLIT_NAMES), "",
+           f"![Unit-price questions vs the WFP market price]({prefix}price_gap.png)", "",
+           f"![Pesticide-safety training answers, by decision]({prefix}safety_labels.png)", "",
+           "| Decision | Training answers |", "| --- | --- |",
+           *[f"| {DECISION_NAMES.get(k, k)} | {v} |" for k, v in sorted(facts["safety_decisions"].items())]]
     (out / "insights.md").write_text("\n".join(md) + "\n", encoding="utf-8")
 
 
-def main(project: str) -> None:
+def main(project: str, file: str | None = None, out: str | None = None) -> None:
     final, seed = BUILD / project / "final_train.jsonl", BUILD / project / "train.jsonl"
-    train_file = final if final.exists() else seed
+    train_file = Path(file) if file else (final if final.exists() else seed)
     stats = json.loads((BUILD / project / "stats.json").read_text(encoding="utf-8"))
-    facts = compute_facts(read_jsonl(train_file), read_jsonl(BUILD / project / "test.jsonl"), stats.get("leaks", 0))
-    source = "training file published with this release (after Adaptive Data)" if train_file == final else "seed training file"
-    write_report(facts, BUILD / project / "analysis", source)
+    report_path = train_file.with_name(train_file.stem + "_report.json")  # written by src/previous_data.py
+    merge_report = json.loads(report_path.read_text(encoding="utf-8")) if report_path.exists() else None
+    facts = compute_facts(read_jsonl(train_file), read_jsonl(BUILD / project / "test.jsonl"), stats.get("leaks", 0),
+                          town_regions(), merge_report)
+    if file:
+        source = f"training file `{train_file.name}` (before training)"
+    else:
+        source = "training file published with this release" if train_file == final else "seed training file"
+    target = Path(out) if out else BUILD / project / "analysis"
+    write_report(facts, target, source, prefix="" if out else "analysis/")
     print("\n".join(findings(facts)))
-    print(f"analysis written to {BUILD / project / 'analysis'}")
+    print(f"analysis written to {target}")
 
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--project", choices=["agro"], required=True)
-    main(ap.parse_args().project)
+    ap.add_argument("--file", default=None, help="training file to analyse (default: the published one)")
+    ap.add_argument("--out", default=None, help="folder for the charts and insights.md (default: data/build/<p>/analysis)")
+    a = ap.parse_args()
+    main(a.project, a.file, a.out)

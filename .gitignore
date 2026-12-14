@@ -12,3 +12,4 @@ release/
 .kaggle_build/
 .github/
 media/
+data/build/*/analysis/

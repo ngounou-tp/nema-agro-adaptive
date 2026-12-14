@@ -89,7 +89,10 @@ def main(project, inputs, out):
                     dropped[f"{task}:invalid_json"] += 1
                     continue
             seen.add(key)
-            kept.append({"prompt": prompt, "completion": completion, "task": task, "lang": row.get("lang", "")})
+            # downloads carry no language column: read it from the prompt, as the training file was built
+            from src.previous_data import guess_lang
+            kept.append({"prompt": prompt, "completion": completion, "task": task,
+                         "lang": row.get("lang") or guess_lang(prompt)})
     write_jsonl(kept, f"{out}.jsonl")
     with open(f"{out}.csv", "w", encoding="utf-8", newline="") as f:
         w = csv.DictWriter(f, fieldnames=["prompt", "completion"])

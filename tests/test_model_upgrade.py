@@ -132,12 +132,16 @@ class PreviousDataTests(unittest.TestCase):
     def test_clean_drops_only_unfair_or_damaged_rows(self):
         mk = lambda p, c='{"a": 1}', t="agro_unit_price": {"prompt": p, "completion": c, "task": t,  # noqa: E731
                                                             "lang": "en", "context": ""}
+        advice = "How do I dry my maize?"
         rows = [mk("in test"), mk("Message: rice in Kumbo"), mk("Reference prices: rice 300 (Kumbo)\nQuestion: 2 bags"),
-                mk("bad json", "nope"), mk("wrong keys", '{"b": 1}'), mk("advisory", "free text", "advisory"), mk("")]
+                mk("bad json", "nope"), mk("wrong keys", '{"b": 1}'),
+                mk(advice, "Dry the maize on a tarpaulin in the sun, never on the bare ground.", "advisory"),
+                mk("How do I file my taxes?", "Fill in the form online.", "advisory"),
+                mk(" how do i dry my maize? ", "Dry it on a tarpaulin.", "advisory"), mk("")]
         kept, dropped = previous_data.clean(rows, [mk("In test ")], {"agro_unit_price": {"a"}}, {"Kumbo"})
-        self.assertEqual([r["prompt"] for r in kept], ["Reference prices: rice 300 (Kumbo)\nQuestion: 2 bags", "advisory"])
+        self.assertEqual([r["prompt"] for r in kept], ["Reference prices: rice 300 (Kumbo)\nQuestion: 2 bags", advice])
         self.assertEqual(dropped, Counter({"in_test_set": 1, "held_out_town": 1, "agro_unit_price:no_usable_json": 2,
-                                           "empty": 1}))
+                                           "advisory:not_about_farming": 1, "advisory:duplicate": 1, "empty": 1}))
 
     def test_merge_keeps_the_newest_version_and_every_previous_repeat(self):
         current = [{"prompt": "Same prompt", "completion": "<think>\nx\n</think>\n\n{}", "task": "t", "lang": "en"}]

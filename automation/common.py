@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import os
 import sys
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -74,6 +75,14 @@ def fail(msg: str) -> None:
     gh_summary(f"### Stopped\n\n{msg}")
     print(f"::error::{msg.splitlines()[0]}")
     sys.exit(1)
+
+
+def deadline(wait_min: float) -> float:
+    """When a wait must hand over to a new run: `wait_min` from now, but never past 330 minutes after the job started
+    (JOB_STARTED, epoch seconds, set by the workflow), so two waits in one job still end before GitHub's limit."""
+    end = time.time() + wait_min * 60
+    started = env("JOB_STARTED")
+    return min(end, float(started) + 330 * 60) if started else end
 
 
 def human_duration(seconds: float) -> str:

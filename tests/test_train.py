@@ -105,6 +105,7 @@ class TrainTests(unittest.TestCase):
         from src import previous_data
         self.patches = [mock.patch.object(train, "ROOT", root),
                         mock.patch.object(previous_data, "BUILD", root / "data" / "build"),
+                        mock.patch.object(previous_data, "ROOT", root),  # no advisory settings: default gates
                         mock.patch("automation.common.cfg_path", lambda p: root / "configs" / f"project_{p}.json"),
                         mock.patch.object(train, "client", lambda: self.fake),
                         mock.patch.object(train.time, "sleep", lambda s: None),
