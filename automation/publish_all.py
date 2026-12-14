@@ -1,4 +1,4 @@
-"""Step 5 of the automated release: the four public pages (old Step 12, items 6-8).
+"""Publishing: the four public pages (Hugging Face and Kaggle, model and dataset).
 
 Hugging Face: dataset repo (created public) + model card/prompts/results added to the adapter repo (public).
 Kaggle: dataset and model created or updated PUBLIC, with title, subtitle, description (= the card), licence and
@@ -222,7 +222,7 @@ def main():
         fail("The cards are not complete; see the previous step. Nothing was published.")
     review = json.loads((ROOT / "results" / f"{p}_review.json").read_text())
     if not review["gate_passed"] and env("FORCE_PUBLISH") != "true":
-        fail("The automatic benchmark checks did not pass (see reports/" + p + "_review.md), so nothing was published. "
+        fail("The automatic benchmark checks did not pass (see results/" + p + "_review.md), so nothing was published. "
              "If you have read the review and still want to publish, run again with **force_publish** ticked.")
 
     hf_model, hf_data = publish_hf(p, cfg, rel, token)

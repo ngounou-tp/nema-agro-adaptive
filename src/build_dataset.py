@@ -148,7 +148,7 @@ def main(project: str, test_share: float, seed: int):
     for name in cfg["inputs"]:
         path = BUILD / name
         if not path.exists():
-            raise SystemExit(f"missing {path}: run the generators first (see playbook section 5)")
+            raise SystemExit(f"missing {path}: run the generators first (bash scripts/build_all.sh)")
         rows += read_jsonl(path)
     if cfg["manual"].exists():
         manual = read_jsonl(cfg["manual"])

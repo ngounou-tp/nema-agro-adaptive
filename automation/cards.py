@@ -1,11 +1,11 @@
-"""Step 4 of the automated release: fill and check the model and dataset cards (old Step 12, items 1-5).
+"""Model and dataset cards: filled from the results and checked before publishing.
 
 Filled automatically: notebook address, how long the benchmark took, examples per task, AutoScientist win rate
 (from automation.resolve), dataset licence, honest "measured weak spots" lines in Limitations, and the training
 data actually used by AutoScientist (downloaded from Adaption and cleaned by src/merge_adapted.py when possible),
 and the data analysis (charts + findings, src/analyze_dataset.py) shown in the dataset card.
 
-Nothing is left to you: rows of configs/project_<p>.json -> "training_steps" and "sources" that still contain
+Rows of configs/project_<p>.json -> "training_steps" and "sources" that still contain
 REPLACE are claims nobody backed, so they are dropped from the cards (the run summary lists them; write the row
 yourself to put it back). The training table is otherwise built from the Adaption API (automation/training_record.py).
 
@@ -119,7 +119,7 @@ def evidence_only(p: str, cfg: dict) -> list[str]:
 
 
 def checklist(p: str, cfg: dict, review: dict) -> tuple[list, list]:
-    """Returns (todos for you, automatic failures). Mirrors the playbook's 'Before you publish, check' table."""
+    """Returns (items to fill in, automatic failures): the pre-publication checklist."""
     todos, bad = [], []
     if is_placeholder(cfg.get("autoscientist_winrate", "")):
         todos.append("AutoScientist win rate: type it in the workflow form (**winrate**), e.g. 68%, or add the ADAPTION_API_KEY secret")
@@ -182,15 +182,15 @@ def main():
     Path(ROOT / "results" / f"{p}_cards_check.json").write_text(json.dumps({"todos": todos, "bad": bad, "leftover": leftover}, indent=2))
 
     if todos or leftover:
-        gh_summary("### Your part (the only thing left before publishing)\n\nOn github.com open "
-                   f"`configs/project_{p}.json` -> pencil icon, fix these lines, commit, then run the workflow again "
+        gh_summary("### Still to fill in before publishing\n\nOpen "
+                   f"`configs/project_{p}.json`, fix these lines, commit, then run the workflow again "
                    "with **stage = publish** (about 10 minutes, no GPU):\n\n" + "\n".join(f"- {x}" for x in todos) +
                    ("\n\nStill containing REPLACE/PASTE: " + ", ".join(leftover) if leftover else ""))
     if bad:
         gh_summary("### Card checks failed\n\n" + "\n".join(f"- {x}" for x in bad))
     if todos or leftover or bad:
         sys.exit(1)
-    gh_summary("### Cards complete\n\nAll checks of the playbook's *Before you publish* table pass.")
+    gh_summary("### Cards complete\n\nAll pre-publication checks pass.")
 
 
 if __name__ == "__main__":

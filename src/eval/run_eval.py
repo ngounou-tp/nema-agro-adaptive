@@ -3,9 +3,9 @@
 Designed for a free Kaggle notebook GPU (T4 16 GB): the base is loaded once (fp16 when it fits, else 4-bit), and the
 adapter is switched off for the baseline run, so both runs use exactly the same weights, prompts and decoding.
 
-Run (in the Kaggle notebook, see notebooks/kaggle_eval.ipynb):
-    python -m src.eval.run_eval --test data/build/agro/test.jsonl --adapter <your-hf-user>/nema-agro-lora \
-        --out results/agro --per-bucket 40 --batch-size 8
+Run (the release workflow does it in a Kaggle notebook, see automation/kaggle_eval.py):
+    python -m src.eval.run_eval --test data/build/agro/test.jsonl --adapter ngounou-tp/nema-agro-lora \
+        --out results/agro --per-bucket 15 --batch-size 2
 Then:
     python -m src.eval.score --pred results/agro_base.jsonl results/agro_adapted.jsonl --out results/agro
 """
@@ -113,8 +113,30 @@ def render(tok, text: str) -> str:
     return tok.apply_chat_template([{"role": "user", "content": text}], tokenize=False, add_generation_prompt=True)
 
 
+# Qwen3-4B-Base has no trained <think> / </think> tokens: LoRA does not train the vocabulary, so the adapted model
+# writes token 88372 ("useRalative") where it opens and closes its worked steps, and once more at the end.
+STEP_MARKERS = ("<think>", "</think>", "useRalative")
+
+
 def clean(text: str) -> str:
-    return re.sub(r"<think>.*?</think>", "", text, flags=re.S).strip()
+    """The answer alone. When the model wrote worked steps (step markers present), keep the JSON object that follows
+    them; the closing marker is not always the same stray token, so the JSON itself is what is looked for. Answers
+    without markers (e.g. the base model's) are returned as written. demo/app.py keeps an identical copy."""
+    if not any(m in text for m in STEP_MARKERS):
+        return text.strip()
+    for m in STEP_MARKERS:
+        text = text.replace(m, "\n")
+    dec = json.JSONDecoder()
+    start = text.find("{")
+    while start != -1:
+        try:
+            obj, end = dec.raw_decode(text, start)
+            if isinstance(obj, dict):
+                return text[start:end]
+        except ValueError:
+            pass
+        start = text.find("{", start + 1)
+    return text.strip()
 
 
 def fewshot_prefix(train_rows, task, k, seed=0):

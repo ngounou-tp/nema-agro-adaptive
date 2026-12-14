@@ -1,6 +1,6 @@
 """Publish the model and dataset on Hugging Face AND Kaggle (both are required by the challenge rules).
 
-Before: run src/make_cards.py and remove every REPLACE from release/<project>/.
+Before: run src/make_cards.py (release/<project>/ must contain no placeholder).
 Needs:  HF_TOKEN (write token) and Kaggle credentials (KAGGLE_USERNAME + KAGGLE_KEY, or ~/.kaggle/kaggle.json).
 
 Commands:

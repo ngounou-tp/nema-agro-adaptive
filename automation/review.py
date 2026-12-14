@@ -1,11 +1,11 @@
-"""Step 3 of the automated release: the checks you used to do by eye (old Step 11 item 8 and the Step 12 table).
+"""Release check of the benchmark results, before anything is published.
 
 - scorer self-test: every gold answer scored against itself must get 100% (catches a broken scorer)
 - the results table is recomputed from the raw answers (catches a table that does not match the outputs)
-- the adapted model must beat Base AND Base 3-shot overall (the "Check" of Step 11)
+- the adapted model must beat Base AND Base 3-shot overall
 - per task: regressions vs base, broken JSON rate (damaged labels), doses given when none is allowed
-- picks the most striking pair (same message, base wrong, adapted right) for the video and submission
-- writes reports/<p>_review.md: 10 answers per task side by side, to skim on your phone
+- picks the most striking pair (same message, base wrong, adapted right) for the demo
+- writes results/<p>_review.md: 10 answers per task side by side
 
 Run: PROJECT=agro python -m automation.review
 """
@@ -17,6 +17,7 @@ from pathlib import Path
 
 from automation.common import ROOT, fail, gh_summary, load_state, project
 from src.common import BUILD, read_jsonl
+from src.eval.run_eval import clean
 from src.eval.score import PRIMARY, aggregate, headline, score_one
 
 PER_TASK = 10
@@ -40,7 +41,9 @@ def main():
     missing = [str(f) for f in files.values() if not f.exists()]
     if missing:
         fail(f"Missing prediction files {missing}: the benchmark did not finish.")
-    preds = {m: {r["id"]: r for r in read_jsonl(f)} for m, f in files.items()}
+    # answers as a user sees them: step markers and worked steps removed (src/eval/run_eval.clean; older prediction
+    # files were saved before it removed the stray step-marker token)
+    preds = {m: {r["id"]: {**r, "output": clean(r["output"])} for r in read_jsonl(f)} for m, f in files.items()}
     test = {r["id"]: r for r in read_jsonl(BUILD / p / "test.jsonl")}
     problems, warnings = [], []
 
@@ -81,7 +84,7 @@ def main():
         if a.get(metric, 0) < b.get(metric, 0):
             regressions.append(t)
             warnings.append(f"`{t}`: adapted {a.get(metric, 0):.0%} < base {b.get(metric, 0):.0%} ({label}). "
-                            "Usually damaged labels in the adapted data (Step 7, item 8) or too few training rows.")
+                            "Usually damaged labels in the adapted data or too few training rows.")
         if a.get("json_valid") is not None and a["json_valid"] < 0.8:
             warnings.append(f"`{t}`: only {a['json_valid']:.0%} of adapted answers are valid JSON: check the labels of this task in the Adaption output.")
         if a.get("dose_violation", 0) > 0:
@@ -94,7 +97,7 @@ def main():
     cands = []
     for i, r in preds["adapted"].items():
         if i in preds["base"] and i in test and prim("adapted", i) == 1 and prim("base", i) < 1:
-            # the playbook's video story: a Pidgin marketplace message first, then any clear win
+            # prefer a Pidgin marketplace message (the hardest case for the base model), then any clear win
             cands.append((r["task"] != "agro_listing_extract", r["lang"] != "pcm", prim("base", i),
                           len(test[i]["prompt"]), i))
     pair = None
@@ -118,7 +121,7 @@ def main():
         out.append("- ✅ scorer self-test, table recomputation, adapted > both baselines, no task regression")
     out += ["", (Path(res / f"{p}_results.md").read_text().split("\n\n")[0]), ""]
     if pair:
-        out += ["## Striking pair (for the video and the submission)", "", f"`{pair['task']}`, language `{pair['lang']}`", "",
+        out += ["## Striking pair", "", f"`{pair['task']}`, language `{pair['lang']}`", "",
                 "````text", pair["message"], "````", "", "**Base model**", "", "````", short(pair["base"]), "````", "",
                 "**Adapted**", "", "````", short(pair["adapted"]), "````", ""]
     out += ["## 10 answers per task, side by side", ""]
@@ -136,14 +139,12 @@ def main():
                     "**Expected**", "", "````json", short(test[i]["completion"]), "````",
                     "**Base**", "", "````", short(preds["base"][i]["output"]), "````",
                     "**Adapted**", "", "````", short(preds["adapted"][i]["output"]), "````", "", "</details>", ""]
-    rep = ROOT / "reports"
-    rep.mkdir(exist_ok=True)
-    (rep / f"{p}_review.md").write_text("\n".join(out), encoding="utf-8")
+    (res / f"{p}_review.md").write_text("\n".join(out), encoding="utf-8")
 
     checks = [f"- ❌ {x}" for x in problems] + [f"- ⚠️ {x}" for x in warnings] or ["- ✅ all automatic checks pass"]
     gh_summary(f"### Benchmark: adapted {ha:.1%} vs base {hb:.1%} vs base 3-shot {hs:.1%}\n\n" + "\n".join(checks) +
-               f"\n\nSide-by-side answers: `reports/{p}_review.md` (open it on github.com, it is committed by this run).")
-    print(f"review written: reports/{p}_review.md; gate passed: {review['gate_passed']}")
+               f"\n\nSide-by-side answers: `results/{p}_review.md` (committed by this run).")
+    print(f"review written: results/{p}_review.md; gate passed: {review['gate_passed']}")
 
 
 if __name__ == "__main__":

@@ -275,3 +275,29 @@ class EvalFixTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CleanAnswerTests(unittest.TestCase):
+    """The adapted model writes a stray token (88372, 'useRalative') where <think> / </think> belong."""
+
+    def test_steps_and_stray_markers_are_removed(self):
+        raw = ('useRalative\n1. 2026-12-03 Nana: 82 kg\nTotals:\nNana: 82 kg\n paździ\n\n'
+               '{"entries": [], "totals_kg": {"Nana": 82}}useRalative')
+        self.assertEqual(clean(raw), '{"entries": [], "totals_kg": {"Nana": 82}}')
+        self.assertEqual(clean('useRalative\n\nuseRalative\n\n{"a": 1}useRalative'), '{"a": 1}')
+        self.assertEqual(clean('<think>\n2 x 3 = 6\n</think>\n\n{"a": 6}'), '{"a": 6}')
+
+    def test_answers_without_markers_are_left_as_written(self):
+        chatty = 'Here is the JSON:\n```json\n{"a": 1}\n```'
+        self.assertEqual(clean(chatty), chatty)
+
+    def test_demo_app_uses_the_same_cleanup(self):
+        import ast
+        from pathlib import Path
+
+        def body(path):
+            tree = ast.parse(Path(path).read_text(encoding="utf-8"))
+            fn = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "clean")
+            stmts = fn.body[1:] if isinstance(fn.body[0], ast.Expr) else fn.body  # without the docstring
+            return [ast.dump(s) for s in stmts]
+        self.assertEqual(body("demo/app.py"), body("src/eval/run_eval.py"))

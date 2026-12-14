@@ -4,9 +4,6 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
-from unittest import mock
-
-import automation.promo as promo
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "save_to_repo.sh"
 BASH = shutil.which("bash")
@@ -51,7 +48,7 @@ class SaveToRepoTests(unittest.TestCase):
         (self.work / "tracked.json").write_text('{"changed": true}\n')  # like configs/project_agro.json in CI
         (self.work / "results").mkdir()
         (self.work / "results" / "agro_review.json").write_text("{}\n")
-        r = self.run_script("results/agro_*.json", "reports")  # `reports` does not exist: skipped
+        r = self.run_script("results/agro_*.json", "assets")  # `assets` does not exist: skipped
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("saved in the repo", r.stdout)
         pushed = git(self.remote, "ls-tree", "-r", "--name-only", "main")
@@ -63,35 +60,6 @@ class SaveToRepoTests(unittest.TestCase):
         r = self.run_script("results/agro_*.json")
         self.assertEqual(r.returncode, 0)
         self.assertIn("nothing new to save", r.stdout)
-
-
-class PromoRecoveryTests(unittest.TestCase):
-    def test_results_are_downloaded_when_missing(self):
-        calls = []
-        present = {"value": False}
-
-        def fake_fetch():
-            calls.append("fetch")
-            present["value"] = True
-
-        with mock.patch.object(promo, "missing_results", side_effect=lambda p: [] if present["value"] else ["agro_review.json"]), \
-                mock.patch("automation.kaggle_eval.fetch", side_effect=fake_fetch), \
-                mock.patch("automation.review.main", side_effect=lambda: calls.append("review")):
-            self.assertEqual(promo.recover_results("agro"), [])
-        self.assertEqual(calls, ["fetch", "review"])
-
-    def test_unfinished_notebook_reports_what_is_missing(self):
-        with mock.patch.object(promo, "missing_results", return_value=["agro_review.json"]), \
-                mock.patch("automation.kaggle_eval.fetch", side_effect=SystemExit(1)), \
-                mock.patch("automation.review.main") as rv:
-            self.assertEqual(promo.recover_results("agro"), ["agro_review.json"])
-        rv.assert_not_called()
-
-    def test_nothing_downloaded_when_results_are_there(self):
-        with mock.patch.object(promo, "missing_results", return_value=[]), \
-                mock.patch("automation.kaggle_eval.fetch") as f:
-            self.assertEqual(promo.recover_results("agro"), [])
-        f.assert_not_called()
 
 
 if __name__ == "__main__":

@@ -1,4 +1,4 @@
-"""Shared helpers for the automated release (GitHub Actions). See automation/README.md."""
+"""Shared helpers for the automated release (GitHub Actions). See the README, section "Reproduce"."""
 from __future__ import annotations
 
 import json

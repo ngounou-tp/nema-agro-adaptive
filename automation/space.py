@@ -1,9 +1,9 @@
-"""Step 6 of the automated release: the live demo (old Step 13).
+"""The live demo: a Hugging Face Space running the adapter.
 
 Creates or updates the Hugging Face Space <hf_user>/nema-agro-demo (Gradio, ZeroGPU), uploads demo/, sets the
 BASE_MODEL / AGRO_ADAPTER variables, waits for "Running", calls it once through the API as a
 smoke test, then opens it in a headless browser, ticks "Also show the base model's answer", presses Run and saves
-the side-by-side screenshot (reports/<p>_demo.png) and a short screen recording (media/demo_clip.webm) for the video.
+the side-by-side screenshot (assets/demo.png) and a short screen recording (media/demo_clip.webm).
 
 Run: PROJECT=agro python -m automation.space
 """
@@ -93,7 +93,8 @@ def screenshot(url, p):
     from playwright.sync_api import sync_playwright
     media = ROOT / "media"
     media.mkdir(exist_ok=True)
-    shot = ROOT / "reports" / f"{p}_demo.png"
+    shot = ROOT / "assets" / "demo.png"
+    shot.parent.mkdir(exist_ok=True)
     with sync_playwright() as pw:
         b = pw.chromium.launch()
         ctx = b.new_context(viewport={"width": 1280, "height": 900}, record_video_dir=str(media / "raw"),
@@ -152,7 +153,7 @@ def main():
         msg = ("### Live demo: no ZeroGPU on this account\n\nThe Space is created but has no GPU, so it cannot load the model. "
                "Two options: (a) huggingface.co -> your Space -> Settings -> Hardware -> pick **ZeroGPU** if offered "
                "(needs a verified email and an account older than 30 days, or PRO), then re-run with stage=demo; "
-               "(b) for the video and live judging, open the Kaggle notebook 2 and run part F (temporary gradio.live link).")
+               "(b) run demo/app.py on any machine with a GPU (python demo/app.py, it prints a temporary public link).")
     else:
         msg = f"### Live demo\n\nThe Space ended in state **{stage}**. Open {info['space']} -> Logs to read the error."
     gh_summary(msg)

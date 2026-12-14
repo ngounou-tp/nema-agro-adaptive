@@ -1,7 +1,7 @@
 """Optional command-line client for the Adaption Adaptive Data REST API.
 
-You can do everything in the Adaption web app instead (the playbook shows both). Use this script when you want
-repeatable runs and a log of exactly what you sent.
+The same steps can be done in the Adaption web app. This script is for
+repeatable runs and a log of exactly what was sent.
 
 IMPORTANT: field names below follow the public OpenAPI description of the Datasets API (v0.4.0). The platform moves
 fast: before your first real run, compare them with the API reference linked in your Adaption dashboard, or with

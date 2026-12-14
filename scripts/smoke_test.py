@@ -1,4 +1,4 @@
-"""Self-check for the kit, CPU only, about 10 seconds.
+"""Self-check of the pipeline, CPU only, about 10 seconds.
 
 It fakes two models on the test set (a weak 'base' and a better 'adapted'), scores them, and checks that the
 scorer ranks them correctly. Run it after any change to the generators or the scorer:

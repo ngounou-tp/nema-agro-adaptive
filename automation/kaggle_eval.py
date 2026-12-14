@@ -1,8 +1,8 @@
-"""Step 2 of the automated release: run the benchmark on a free Kaggle GPU, without opening Kaggle.
+"""Benchmark on a free Kaggle GPU, started and followed from GitHub Actions.
 
-  push   writes a public notebook (settings baked in) and starts it on a T4 GPU   (old Step 11, items 1-7)
+  push   writes a public notebook (settings baked in) and starts it on a T4 GPU
   wait   polls until it finishes; on failure prints the cause and the fix. At GitHub's 6-hour job limit it starts
-         a new run of the workflow (stage = publish) that keeps waiting, so a long Kaggle GPU queue needs nothing from you
+         a new run of the workflow (stage = publish) that keeps waiting, so a long Kaggle GPU queue needs no manual restart
   fetch  downloads results/ from the notebook output into results/
 
 The notebook needs no Kaggle secret: the adapter was made public by automation.resolve and the repo is public.

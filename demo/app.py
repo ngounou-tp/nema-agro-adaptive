@@ -1,12 +1,10 @@
-"""Gradio demo for the NEMA-Agro adapter (Hugging Face Space, ZeroGPU or any GPU machine).
+"""NEMA-Agro live demo (Gradio): the adapted model next to its base model, on the six tasks.
 
-Space setup (see playbook section 11):
-  - SDK: Gradio, hardware: ZeroGPU (or a paid GPU), files: app.py, requirements.txt, tasks_agro.json
-  - Space secrets / variables: BASE_MODEL, AGRO_ADAPTER, HF_TOKEN (if repos are private)
+Runs as a Hugging Face Space on ZeroGPU (deployed by automation/space.py) or on any GPU machine.
+Files: app.py, requirements.txt, tasks_agro.json. Variables: BASE_MODEL, AGRO_ADAPTER, HF_TOKEN (private repos only).
 """
 import json
 import os
-import re
 from pathlib import Path
 
 import gradio as gr
@@ -21,7 +19,7 @@ except ImportError:  # local machine
     def gpu(f):
         return f
 
-BASE = os.environ.get("BASE_MODEL", "Qwen/Qwen3.5-9B")
+BASE = os.environ.get("BASE_MODEL", "Qwen/Qwen3-4B-Base")
 ADAPTERS = {"NEMA-Agro": os.environ.get("AGRO_ADAPTER", "")}
 ADAPTERS = {k: v for k, v in ADAPTERS.items() if v}
 HERE = Path(__file__).parent
@@ -41,6 +39,29 @@ TASK_LABELS = {
 def task_choices(project):
     return [(TASK_LABELS.get(k, k), k) for k in TASKS[project]]
 
+
+# Same as src/eval/run_eval.py clean() (this file runs alone on the Space). Qwen3-4B-Base has no trained <think>
+# tokens, so the model writes token 88372 ("useRalative") around its worked steps: keep only the answer.
+STEP_MARKERS = ("<think>", "</think>", "useRalative")
+
+
+def clean(text: str) -> str:
+    if not any(m in text for m in STEP_MARKERS):
+        return text.strip()
+    for m in STEP_MARKERS:
+        text = text.replace(m, "\n")
+    dec = json.JSONDecoder()
+    start = text.find("{")
+    while start != -1:
+        try:
+            obj, end = dec.raw_decode(text, start)
+            if isinstance(obj, dict):
+                return text[start:end]
+        except ValueError:
+            pass
+        start = text.find("{", start + 1)
+    return text.strip()
+
 USE_4BIT = os.environ.get("LOAD_4BIT", "0") == "1"  # set to 1 on a 16 GB GPU (Kaggle T4)
 kw = dict(token=TOKEN)
 if USE_4BIT:
@@ -55,9 +76,11 @@ except (ValueError, KeyError):  # some new multimodal bases only load with the i
     from transformers import AutoModelForImageTextToText
     model = AutoModelForImageTextToText.from_pretrained(BASE, **kw)
 names = list(ADAPTERS)
-model = PeftModel.from_pretrained(model, ADAPTERS[names[0]], adapter_name=names[0], token=TOKEN)
+# torch_device="cpu": on ZeroGPU no GPU exists at start-up, but PEFT sees CUDA as available and would load the
+# adapter weights straight onto it ("No CUDA GPUs are available"). Load on CPU, move the whole model below.
+model = PeftModel.from_pretrained(model, ADAPTERS[names[0]], adapter_name=names[0], token=TOKEN, torch_device="cpu")
 for n in names[1:]:
-    model.load_adapter(ADAPTERS[n], adapter_name=n, token=TOKEN)
+    model.load_adapter(ADAPTERS[n], adapter_name=n, token=TOKEN, torch_device="cpu")
 if not USE_4BIT:
     model.to("cuda" if torch.cuda.is_available() or "spaces" in globals() else "cpu")
 model.eval()
@@ -76,7 +99,7 @@ def run(project, task, user_input, context, compare):
 
     def gen():
         out = model.generate(**ids, max_new_tokens=1300, do_sample=False, pad_token_id=tok.eos_token_id)
-        return re.sub(r"<think>.*?</think>", "", tok.decode(out[0][ids["input_ids"].shape[1]:], skip_special_tokens=True), flags=re.S).strip()
+        return clean(tok.decode(out[0][ids["input_ids"].shape[1]:], skip_special_tokens=True))
 
     model.set_adapter(project)
     adapted = gen()

@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # Serve the base model + the NEMA-Agro LoRA adapter behind one OpenAI-compatible API (port 8000).
-# Needs a Linux machine with an NVIDIA GPU (24 GB+ for a 9B model in bf16; e.g. L4 or A10G), Python 3.10+.
+# Needs a Linux machine with an NVIDIA GPU (16 GB+ for the 4B base in bf16; e.g. T4, L4 or A10G), Python 3.10+.
 #   pip install vllm
 #   export HF_TOKEN=hf_...            (only if a repo is private)
 #   export VLLM_API_KEY=choose-a-long-random-secret   (clients must send it as a Bearer token)
 #   bash serve/vllm_serve.sh
 set -euo pipefail
-BASE_MODEL="${BASE_MODEL:-Qwen/Qwen3.5-9B}"            # the exact base used by AutoScientist
-AGRO_ADAPTER="${AGRO_ADAPTER:-YOUR_HF_USER/nema-agro-lora}"
+BASE_MODEL="${BASE_MODEL:-Qwen/Qwen3-4B-Base}"         # the exact base used by AutoScientist
+AGRO_ADAPTER="${AGRO_ADAPTER:-ngounou-tp/nema-agro-lora}"
 LORA_RANK="${LORA_RANK:-16}"                           # 'r' in adapter_config.json
 
 vllm serve "$BASE_MODEL" \

@@ -1,10 +1,10 @@
-"""Step 1 of the automated release: work out every setting you used to type by hand.
+"""Release settings, resolved from the accounts instead of typed by hand.
 
 - Hugging Face user        <- from HF_TOKEN (whoami)
 - Kaggle user              <- the account of KAGGLE_API_TOKEN, or the KAGGLE_USERNAME secret with a legacy key
 - AutoScientist facts      <- Adaption API (latest succeeded run, or ADAPTION_RUN_ID): base model, win rate,
                               iterations, LoRA settings, training dataset id
-- Adapter on Hugging Face  <- copied from Adaption if it is not there yet (old notebook part B), then made public
+- Adapter on Hugging Face  <- copied from Adaption if it is not there yet, then made public
                               so the Kaggle GPU notebook can load it without any secret
 - Base model id            <- input > config > AutoScientist > adapter_config.json, checked on the Hub
 - Dataset licence          <- strictest licence among configs/project_<p>.json "sources"
@@ -112,7 +112,7 @@ def dataset_lineage(client, dataset_id: str, limit=8) -> list[dict]:
 
 
 def copy_weights_from_adaption(client, run, repo_id: str, api) -> None:
-    """Old notebook part B, on the GitHub runner (CPU is enough)."""
+    """Copies the AutoScientist adapter from Adaption to Hugging Face, on the GitHub runner (CPU is enough)."""
     if not (client and run and getattr(run, "download_available", False)):
         fail(f"The adapter `{repo_id}` is not on Hugging Face yet, and it cannot be copied automatically.\n\n"
              "Either add the `ADAPTION_API_KEY` secret (GitHub repo -> Settings -> Secrets and variables -> Actions) "

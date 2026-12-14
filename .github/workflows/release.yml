@@ -1,15 +1,14 @@
-# One button for Steps 11-14 of the playbook: benchmark on a free Kaggle GPU, cards, the four public pages,
-# the live demo, and the submission material. github.com -> Actions -> "Release" -> Run workflow.
-# Secrets (Settings -> Secrets and variables -> Actions): HF_TOKEN (write), KAGGLE_API_TOKEN (or the older
-# KAGGLE_USERNAME + KAGGLE_KEY), ADAPTION_API_KEY (optional but recommended: fills base model, win rate and
-# training facts for you). The Kaggle account must be phone-verified (GPU notebooks), see automation/README.md.
+# Release: benchmark on a free Kaggle GPU, release checks, cards, the four public pages, the offline GGUF build
+# and the live demo. github.com -> Actions -> "Release" -> Run workflow.
+# Secrets: HF_TOKEN (write), KAGGLE_API_TOKEN (or KAGGLE_USERNAME + KAGGLE_KEY), ADAPTION_API_KEY (reads the base
+# model, win rate and training lineage from Adaption). The Kaggle account must be phone-verified (GPU notebooks).
 name: Release
 
 on:
   workflow_dispatch:
     inputs:
       stage:
-        description: "all = benchmark + offline build + publish + demo | publish = reuse the finished Kaggle benchmark | demo = only Space, video, posts | gguf = only the offline (GGUF) build"
+        description: "all = benchmark + offline build + publish + demo | publish = reuse the finished Kaggle benchmark | demo = only the Space | gguf = only the offline (GGUF) build"
         type: choice
         options: [all, publish, demo, gguf]
         default: all
@@ -31,7 +30,7 @@ on:
         required: false
         default: "180"
       force_publish:
-        description: "Publish even if the automatic benchmark checks fail (read reports/<project>_review.md first)"
+        description: "Publish even if the automatic benchmark checks fail (read results/<project>_review.md first)"
         type: boolean
         default: false
       attempt:
@@ -64,7 +63,7 @@ env:
 
 jobs:
   benchmark:
-    name: Benchmark on Kaggle GPU (Step 11)
+    name: Benchmark on Kaggle GPU
     if: inputs.stage == 'all'
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -149,7 +148,7 @@ jobs:
         run: python -m automation.gguf publish --work "$WORK"
 
   publish:
-    name: Check, cards, publish (Step 12)
+    name: Check, cards, publish
     needs: [await, gguf]   # gguf first, so the model card can link the offline build (it never blocks: continue-on-error)
     if: ${{ !cancelled() && needs.await.outputs.ready == 'true' }}
     runs-on: ubuntu-latest
@@ -173,17 +172,16 @@ jobs:
       - name: Publish on Hugging Face and Kaggle (public)
         if: steps.cards.outcome == 'success'
         run: python -m automation.publish_all
-      - name: Save results and reports in the repo
+      - name: Save the results in the repo
         if: always()
         run: >-
           bash scripts/save_to_repo.sh "release(${PROJECT}): benchmark results, review and cards check"
-          results/${PROJECT}_*.md results/${PROJECT}_*.json results/release_state.json reports
+          results/${PROJECT}_*.md results/${PROJECT}_*.json results/release_state.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: ${{ inputs.project }}-release
           path: |
-            reports/
             results/${{ inputs.project }}_*
             release/${{ inputs.project }}/model/*.md
             release/${{ inputs.project }}/dataset/README.md
@@ -191,11 +189,11 @@ jobs:
       - name: Stop here if the cards still need you
         if: steps.cards.outcome != 'success'
         run: |
-          echo "::error::Cards incomplete: see the 'Your part' box on the run summary page, fix configs/project_${PROJECT}.json, then run again with stage = publish."
+          echo "::error::Cards incomplete: see 'Still to fill in' on the run summary page, fix configs/project_${PROJECT}.json, then run again with stage = publish."
           exit 1
 
   demo:
-    name: Live demo, video, posts (Steps 13-14)
+    name: Live demo (Hugging Face Space)
     needs: publish
     if: ${{ !cancelled() && (needs.publish.result == 'success' || inputs.stage == 'demo') }}
     runs-on: ubuntu-latest
@@ -208,26 +206,20 @@ jobs:
       - run: |
           pip install -q -r requirements.txt kaggle adaption gradio_client playwright
           python -m playwright install --with-deps chromium > /dev/null
-          sudo apt-get install -y -qq ffmpeg > /dev/null
       - run: bash scripts/build_all.sh
       - run: python -m automation.resolve
-      # benchmark results come from the repo (saved by the publish job); automation.promo downloads them from the
-      # finished Kaggle notebook itself when they are not there
       - name: Hugging Face Space (ZeroGPU), smoke test, screenshot
         continue-on-error: true
         run: python -m automation.space
-      - name: Submission pack, LinkedIn drafts, draft video
-        run: python -m automation.promo
       - name: Save in the repo
         if: always()
         run: >-
-          bash scripts/save_to_repo.sh "release(${PROJECT}): demo, submission pack, LinkedIn drafts"
-          reports results/${PROJECT}_*.md results/${PROJECT}_*.json
+          bash scripts/save_to_repo.sh "release(${PROJECT}): live demo"
+          results/${PROJECT}_demo.json assets/demo.png
       - uses: actions/upload-artifact@v4
         with:
-          name: ${{ inputs.project }}-video-and-submission
+          name: ${{ inputs.project }}-demo
           path: |
-            media/${{ inputs.project }}_video.mp4
             media/demo_clip.webm
-            reports/
+            assets/demo.png
           if-no-files-found: ignore

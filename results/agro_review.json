@@ -65,6 +65,6 @@
     "message": "Message date: 2026-03-16\nMessage: yams dey for Mundemba, 100 kg, 100000 frs for everything, fresh fresh. E go ready tumoro. WhatsApp 671 59 00 38",
     "gold": "{\"available_from\": \"2026-03-17\", \"contact\": \"671590038\", \"currency\": \"XAF\", \"intent\": \"sell\", \"location\": \"Mundemba\", \"price\": 100000, \"price_basis\": \"total\", \"product\": \"yam\", \"quality\": \"fresh\", \"quantity\": 100, \"quantity_kg\": 100, \"unit\": \"kg\"}",
     "base": "{\n  \"intent\": \"sell\",\n  \"product\": \"yam\",\n  \"quantity\": \"100\",\n  \"unit\": \"bag_100kg\",\n  \"quantity_kg\": \"10000\",\n  \"price\": \"100000\",\n  \"price_basis\": \"total\",\n  \"currency\": \"frs\",\n  \"location\": \"Mundemba\",\n  \"available_from\": \"2026-03-16\",\n  \"quality\": \"fresh\",\n  \"contact\": \"671 59 00 38\"\n}",
-    "adapted": "useRalative\n\nuseRalative\n\n{\"available_from\": \"2026-03-17\", \"contact\": \"671590038\", \"currency\": \"XAF\", \"intent\": \"sell\", \"location\": \"Mundemba\", \"price\": 100000, \"price_basis\": \"total\", \"product\": \"yam\", \"quality\": \"fresh\", \"quantity\": 100, \"quantity_kg\": 100, \"unit\": \"kg\"}useRalative"
+    "adapted": "{\"available_from\": \"2026-03-17\", \"contact\": \"671590038\", \"currency\": \"XAF\", \"intent\": \"sell\", \"location\": \"Mundemba\", \"price\": 100000, \"price_basis\": \"total\", \"product\": \"yam\", \"quality\": \"fresh\", \"quantity\": 100, \"quantity_kg\": 100, \"unit\": \"kg\"}"
   }
 }

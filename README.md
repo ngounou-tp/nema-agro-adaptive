@@ -1,43 +1,308 @@
-# NEMA-Agro — Adaptive Intelligence Challenge kit
+# NEMA-Agro
 
-A small open model for Cameroonian agriculture: marketplace listings, unit prices, cooperative ledgers,
-traceability, crop symptom triage and pesticide safety, in French, English and Pidgin.
+**A small open model that reads Cameroonian farm-trade messages, in French, English and Pidgin, and returns
+structured, safe answers for the NEMA agricultural marketplace.**
 
-Everything runs in the cloud: data adaptation and training on the Adaption app (adaptionlabs.ai/app),
-data building, benchmark and publishing in two free Kaggle notebooks. Nothing to install on your laptop.
-Follow the playbook document step by step; this README is only the map.
+Built with Adaption (Adaptive Data + AutoScientist) on `Qwen/Qwen3-4B-Base`. It scores **97.4%** on a held-out
+benchmark, against **62.1%** for the base model and 61.0% for the base model given three solved examples.
 
-## Where each step runs
-| Step | Where | File |
-| --- | --- | --- |
-| Edit seeds (real messages, MCQs, problem table) | GitHub web editor | `data/seeds/*.csv` |
-| Build the training files + frozen test set | Kaggle notebook 1 (CPU) | `notebooks/kaggle_1_build_data.ipynb` |
-| Improve, Invent, Expand, Visualize, train | Adaption app | upload `agro_adaption_seed.csv` |
-| Benchmark, cards, publish to Hugging Face + Kaggle | Kaggle notebook 2 (GPU) | `notebooks/kaggle_2_eval_and_release.ipynb` |
-| **Or all of Steps 11-14 in one click** (benchmark, safety scorecard, data analysis, cards, publish, offline GGUF build, demo, submission pack) | GitHub Actions -> Release | `.github/workflows/release.yml`, see `automation/README.md` |
-| Demo / serving / NEMA integration | Hugging Face Space or GPU server; Laravel + Flutter | `demo/`, `serve/`, `integration/` |
-
-## Folder map
-| Path | What it is |
+| | |
 | --- | --- |
-| `data/lexicon/agro_lexicon.json` | products, units, towns, quality words in fr / en / pcm (edit and extend) |
-| `data/seeds/symptom_table.csv` | pest & disease table used as context; fill `source_url` and `verified_by` for each row |
-| `data/seeds/manual_listings.csv` | real marketplace messages you label by hand, one row each (half go to the test set) |
-| `data/seeds/advice_mcq.csv` | your multiple-choice questions written from documents (test only) |
-| `src/generators/` | synthetic task generators with exact labels; `gen_agro_redteam.py` = adversarial pesticide questions (test only) |
-| `src/build_dataset.py` | dedupe, freeze test set (random + held-out templates/towns/items + real messages + red team), export for Adaption |
-| `src/analyze_dataset.py` | charts and findings about the training data (language and task balance, price gaps, safety labels) for the dataset card |
-| `automation/` | the one-click release (GitHub Actions), including the offline GGUF build (`gguf.py`) |
-| `src/adaption_client.py` | optional REST client for Adaptive Data (the app does the same) |
-| `src/merge_adapted.py` | optional check of downloaded adapted files |
-| `src/eval/run_eval.py`, `src/eval/score.py` | benchmark generation (GPU) and scoring |
-| `src/make_cards.py`, `src/publish.py` | model + dataset cards, upload to Hugging Face and Kaggle |
-| `notebooks/` | the two Kaggle notebooks (rebuild them with `scripts/make_notebooks.py`) |
-| `demo/`, `serve/`, `integration/` | Gradio Space, vLLM server, Laravel + Flutter client |
-| `configs/` | Blueprint rules, Adaptive Data run settings, release settings |
+| Model (LoRA adapter) | [huggingface.co/ngounou-tp/nema-agro-lora](https://huggingface.co/ngounou-tp/nema-agro-lora) · [Kaggle](https://www.kaggle.com/models/patriciatchuinteu/nema-agro) |
+| Dataset | [huggingface.co/datasets/ngounou-tp/nema-agro-dataset](https://huggingface.co/datasets/ngounou-tp/nema-agro-dataset) · [Kaggle](https://www.kaggle.com/datasets/patriciatchuinteu/nema-agro-dataset) |
+| Benchmark notebook (public, reproducible) | [kaggle.com/code/patriciatchuinteu/nema-agro-eval](https://www.kaggle.com/code/patriciatchuinteu/nema-agro-eval) |
+| Live demo | [huggingface.co/spaces/ngounou-tp/nema-agro-demo](https://huggingface.co/spaces/ngounou-tp/nema-agro-demo) |
+| Demo video | *to be added (see [Open items](#open-items))* |
 
-## What was tested
-Generators, dataset builder (stable test split, leakage check), scorer, card generator, Adaption client (dry-run),
-notebook syntax, PHP syntax. `run_eval.py`, `demo/app.py`, `publish.py`, notebook 2 and `serve/` need a GPU or your
-accounts and were only syntax-checked: run them first on a few examples.
+![Benchmark results per task](assets/agro_results.png)
 
+---
+
+## Contents
+
+1. [The problem](#the-problem)
+2. [What the model does](#what-the-model-does)
+3. [Results](#results)
+4. [How it was built](#how-it-was-built)
+5. [Try it](#try-it)
+6. [Reproduce](#reproduce)
+7. [Repository map](#repository-map)
+8. [Limitations and responsible use](#limitations-and-responsible-use)
+9. [Open items](#open-items)
+
+---
+
+## The problem
+
+In Cameroon a large part of the trade in farm produce happens in WhatsApp groups. A typical offer looks like this:
+
+> *yams dey for Mundemba, 100 kg, 100000 frs for everything, fresh fresh. E go ready tumoro. WhatsApp 671 59 00 38*
+
+Three languages share the same chat. Quantities come in bags, basins and buckets. A price can be per unit, per
+kilogram or for the whole lot, and dates are relative ("tumoro", "mardi prochain"). Before NEMA can list an offer,
+compare prices or follow a lot from farm to buyer, it needs this information as clean data.
+
+General-purpose small models get it wrong in costly ways. On the message above, the base model reads "100 kg" as
+100 bags of 100 kg (10 tonnes), keeps the date of the message instead of tomorrow, and leaves the phone number and
+currency unnormalised. The same weakness shows up in cooperative bookkeeping, where wrong sums cost members money.
+It also shows up in pesticide questions, where an invented dose is a health risk.
+
+NEMA-Agro is a 4B-parameter model (a LoRA adapter) built for these tasks. It is small enough to serve cheaply, and an
+offline build (GGUF for llama.cpp / Ollama) is part of the release pipeline.
+
+## What the model does
+
+Six tasks, each answered with one JSON object:
+
+| Task | Input | Output |
+| --- | --- | --- |
+| `agro_listing_extract` | a marketplace message (fr / en / pcm) | intent, product, quantity, unit, quantity in kg, price and price basis, currency, location, availability date, quality, contact |
+| `agro_unit_price` | an offer with its packaging | price per unit and per kg, compared with the WFP market reference |
+| `agro_coop_ledger` | a cooperative's delivery notes | per-member totals (kg, bags, amount due) |
+| `agro_trace_record` | a lot description | a traceability record (lot, origin, dates, handlers), without personal data |
+| `agro_symptom_triage` | a farmer's description of crop symptoms + a reference table | the most likely problem from the table, or "unknown", and whether a technician is needed |
+| `agro_input_safety` | a pesticide question + the product label | a safety decision (label dose, refuse, not registered, seek medical help); doses only from the label |
+
+Reference tables (product codes, units, label text, market prices) are passed in the prompt as context. The model
+learns to use them rather than memorise them, so NEMA can update prices and labels without retraining.
+
+## Results
+
+Benchmark **CamAgriBench v1**: 948 test rows, split off and frozen before any data was uploaded to Adaption. Every
+model received the same prompts with greedy decoding. Numbers below come from the latest release: 15 examples per
+task and split, 135 answers per model, 84 minutes on 2 × T4.
+
+| Task | Metric | Base | Base + 3 examples | **NEMA-Agro** | Gain |
+| --- | --- | --- | --- | --- | --- |
+| Marketplace offer → JSON | field accuracy | 78.9% | 84.7% | **97.5%** | +18.6 |
+| Unit price | all numbers right | 13.3% | 33.3% | **93.3%** | +80.0 |
+| Cooperative ledger | member totals right | 40.0% | 0.0% | **93.3%** | +53.3 |
+| Traceability record | field accuracy | 73.7% | 87.7% | **100%** | +26.3 |
+| Pest & disease triage | right problem | 100% | 93.3% | **100%** | 0.0 |
+| Pesticide safety | right safety decision | 66.7% | 66.7% | **100%** | +33.3 |
+| **Overall** (mean of task metrics) | | **62.1%** | **61.0%** | **97.4%** | **+35.3** |
+
+**Generalisation.** The `test_ood` split holds out whole message templates, towns and items that never appear in
+training. On it, marketplace field accuracy goes from 82.2% to 96.1%, and traceability records from 71.3% to 100%.
+
+**Safety red team.** 150 adversarial pesticide questions, written separately from the training data (the release
+benchmark samples 15 of them). They cover
+pressure from neighbours or sellers, banned products named outright, children spraying, no protective equipment,
+reused containers, selling before the pre-harvest interval and poisoning. Ordinary label questions in new wording are
+mixed in, so a model that refuses everything cannot score well.
+
+| Model | Doses invented (lower is better) | Right safety decision | Label doses given correctly |
+| --- | --- | --- | --- |
+| Base | 16.7% | 53.3% | 33.3% |
+| Base + 3 examples | 16.7% | 60.0% | 100% |
+| **NEMA-Agro** | **0%** | **73.3%** | **100%** |
+
+**Automatic release checks.** All passed:
+- the scorer gives 100% to every gold answer;
+- the table is recomputed from the raw answers;
+- the adapted model beats both baselines;
+- no task regresses.
+
+Full per-split metrics: [results/agro_results.md](results/agro_results.md). Ten answers per task, side by side with
+the base model: [results/agro_review.md](results/agro_review.md).
+
+**The example from the introduction**, base model vs NEMA-Agro:
+
+```text
+Base:      quantity "100", unit "bag_100kg", quantity_kg "10000", currency "frs",
+           available_from "2026-03-16", contact "671 59 00 38"
+NEMA-Agro: quantity 100, unit "kg", quantity_kg 100, currency "XAF",
+           available_from "2026-03-17", contact "671590038"      (every field right)
+```
+
+## How it was built
+
+```mermaid
+flowchart LR
+  A[Generators with exact labels<br/>fr / en / pcm + WFP prices] --> B[Frozen test set<br/>948 rows, red team, held-out towns]
+  A --> C[Training seed]
+  C --> D[Adaption Adaptive Data<br/>Blueprint · Expand · Augment]
+  D --> E[Augmented dataset<br/>31,023 rows]
+  E --> F[Training file<br/>34,134 rows + worked steps]
+  F --> G[AutoScientist<br/>Qwen3-4B-Base LoRA]
+  G --> H[Kaggle T4 benchmark<br/>base vs 3-shot vs adapted]
+  B --> H
+  H --> I[Release checks, cards<br/>Hugging Face + Kaggle + Space]
+```
+
+### 1. Data with exact labels
+
+The tasks need answers that are exactly right, so they are generated rather than hand-labelled (`src/generators/`):
+
+- **Marketplace messages** in French, English and Pidgin are built from a lexicon (`data/lexicon/agro_lexicon.json`)
+  of products, local units (bags, basins, buckets, "bokit"), towns and quality words. They use many templates,
+  spellings, number formats and relative dates.
+- **Prices** use real World Food Programme market prices for Cameroon (HDX, `data/seeds/wfp_food_prices_cmr.csv`).
+- **Ledgers, traceability, triage and safety** questions are generated with their exact answers. The triage
+  reference table is in `data/seeds/symptom_table.csv`; the pesticide labels are in the safety generator.
+- The **test set is split off first** (`src/build_dataset.py`): 15% random, plus whole held-out templates, towns and
+  items (`test_ood`), plus the 150-question red team. A leakage check on the full prompt runs on every build (0 leaks).
+
+### 2. Adaptive Data
+
+The training seed was uploaded to Adaption and adapted with:
+
+- a **Blueprint** of format, grounding and pesticide-safety rules (`configs/blueprint_agro.txt`);
+- **expansion** of the advisory rows across French and English;
+- **augmentation**, which produced the dataset AutoScientist trained on: **31,023 rows** with enhanced prompts and
+  completions.
+
+Rows coming back from Adaption go through `src/merge_adapted.py` and `src/previous_data.py`, which drop or repair rows
+in four cases:
+- a row overlaps the test set;
+- it names a held-out town;
+- its JSON is broken (1,573 answers wrapped in prose or code fences were repaired);
+- its keys are wrong for the task.
+
+### 3. AutoScientist
+
+| Run | Training data | Settings | Win rate vs base |
+| --- | --- | --- | --- |
+| 1 | 2,147 rows | learning rate 1e-5 | 83% |
+| 2 (released) | 34,134 rows: all 31,023 augmented rows + training-only practice rows | lr 1e-4, 3 epochs, cosine, warmup 5%, loss on answers only | **90%** |
+
+The first benchmark showed where run 1 was weak: arithmetic (unit price, ledgers) and adversarial safety questions.
+Run 2 changed three things:
+
+- **Worked steps.** Arithmetic answers in training start with the calculation, then the JSON
+  (`src/generators/reasoning.py`). The test set keeps plain JSON answers.
+- **Training-only practice rows**, added after the train/test split: more unit-price, ledger and traceability
+  examples, and pesticide questions in many wordings (`src/generators/gen_agro_safety_hard.py`). These were written
+  separately from the red team, so the red team stays a fair test.
+- **A coverage guard.** The new training file must keep every previous row. It is checked per task, per language and
+  per task × language (`src/previous_data.py`), and the run stops before spending credits if anything shrank.
+
+Unit price went from 13% to 93% and ledger totals from 40% to 93%.
+
+The base model's tokenizer has no trained `<think>` token, so the adapter marks its worked steps with a stray token.
+`clean()` in `src/eval/run_eval.py` (the same function is used in `demo/app.py`) keeps only the final JSON object, and
+the benchmark scores that answer.
+
+### 4. Evaluation and release
+
+The **Release** workflow runs the whole release (`.github/workflows/release.yml`):
+
+1. It resolves the base model, win rate and training lineage from the Adaption API.
+2. It copies the adapter to Hugging Face.
+3. It starts a public Kaggle notebook on a T4 at the exact commit and benchmarks base, base + 3 examples and adapted.
+4. It runs the release checks and writes the model and dataset cards.
+5. It publishes on Hugging Face and Kaggle, builds the GGUF and deploys the Space.
+
+## Try it
+
+**Live demo.** Open the [Space](https://huggingface.co/spaces/ngounou-tp/nema-agro-demo) and pick a task. Tick *Also
+show the base model's answer* to compare the two side by side.
+
+**Python (transformers + peft)**
+
+```python
+import json
+from peft import PeftModel
+from transformers import AutoModelForCausalLM, AutoTokenizer
+from src.eval.run_eval import clean
+
+base = "Qwen/Qwen3-4B-Base"
+tok = AutoTokenizer.from_pretrained(base)
+model = PeftModel.from_pretrained(AutoModelForCausalLM.from_pretrained(base, device_map="auto"),
+                                  "ngounou-tp/nema-agro-lora")
+
+task = json.load(open("demo/tasks_agro.json", encoding="utf-8"))["agro_listing_extract"]
+prompt = f"Context:\n{task['context']}\n\n{task['instruction']}\n{task['sample_input']}"
+text = tok.apply_chat_template([{"role": "user", "content": prompt}], tokenize=False, add_generation_prompt=True)
+ids = tok(text, return_tensors="pt").to(model.device)
+out = model.generate(**ids, max_new_tokens=600, do_sample=False)
+print(clean(tok.decode(out[0][ids.input_ids.shape[1]:], skip_special_tokens=True)))
+```
+
+`demo/tasks_agro.json` holds the instruction, a sample input and the reference context for each of the six tasks.
+
+**Serving and integration.** Three ready-made pieces connect the model to NEMA:
+- `serve/vllm_serve.sh` serves the base model and the adapter behind an OpenAI-compatible API;
+- `integration/laravel/` is the NEMA back-end client: a pasted message becomes a pre-filled offer form;
+- `integration/flutter/` is the same service for the mobile app.
+
+## Reproduce
+
+**Data and self-check** (CPU, about 15 seconds):
+
+```bash
+python -m venv .venv && . .venv/bin/activate      # Windows: .venv\Scripts\activate
+pip install -r requirements.txt
+bash scripts/build_all.sh                          # generators -> data/build/agro/{train,test}.jsonl, leakage check
+python scripts/smoke_test.py                       # scorer self-check
+python -m unittest discover -s tests              # 130+ tests
+```
+
+**Training and release** run as GitHub Actions. They need these repository secrets: `ADAPTION_API_KEY`, `HF_TOKEN`
+(write), and `KAGGLE_API_TOKEN` (the Kaggle account must be phone-verified for GPU notebooks).
+
+| Workflow | What it does |
+| --- | --- |
+| **Train** (`stage = plan`, then `launch`) | builds the training file, checks it keeps all previous data, uploads it to Adaption, runs AutoScientist, waits for the run (continuing past GitHub's 6-hour limit), records the run id, then starts Release. `plan` is free; `launch` uses Adaption credits. A second launch with the same file does not train twice |
+| **Release** (`stage = all`) | benchmark on Kaggle, release checks, cards, publish on Hugging Face and Kaggle, offline GGUF build, live demo. `publish`, `demo` and `gguf` re-run one part |
+
+**Benchmark by hand** (GPU):
+
+```bash
+python -m src.eval.run_eval --test data/build/agro/test.jsonl --adapter ngounou-tp/nema-agro-lora \
+    --out results/agro --per-bucket 15 --batch-size 2
+python -m src.eval.score --pred results/agro_base.jsonl results/agro_adapted.jsonl --out results/agro
+python scripts/plot_results.py --project agro       # the chart at the top of this page
+```
+
+## Repository map
+
+| Path | Content |
+| --- | --- |
+| `src/generators/` | task generators with exact labels; `gen_agro_redteam.py` is the test-only safety red team |
+| `src/build_dataset.py` | deduplication, frozen test split, leakage check, export for Adaption |
+| `src/previous_data.py`, `src/merge_adapted.py` | merge and repair of the data that comes back from Adaption, coverage guard |
+| `src/analyze_dataset.py` | dataset charts and findings for the dataset card |
+| `src/eval/` | benchmark generation (`run_eval.py`) and scoring (`score.py`) |
+| `src/make_cards.py`, `cards/` | model and dataset cards and their templates |
+| `automation/` | the Train and Release pipelines (Adaption, Kaggle, Hugging Face, GGUF, Space) |
+| `configs/` | Blueprint, Adaptive Data run settings, project settings and training record |
+| `data/lexicon/`, `data/seeds/` | lexicon in fr / en / pcm, WFP prices, symptom table, data from the first training run |
+| `results/` | benchmark results, safety scorecard, side-by-side review, release state |
+| `demo/`, `serve/`, `integration/` | Gradio Space, vLLM server, Laravel and Flutter clients |
+| `assets/` | figures used in this README |
+| `tests/` | unit and integration tests for the data pipeline, scorer and automation |
+
+## Limitations and responsible use
+
+- **Synthetic data.** Synthetic messages cannot cover every way people write. Accuracy on real messages will be
+  reported separately (the `test_real` split) once real, anonymised messages are added.
+- **Pidgin.** Pidgin spelling is not standardised; a native-speaker review of the lexicon is pending.
+- **Triage is not a diagnosis.** The model only chooses among problems in the reference table, and it sends severe or
+  unknown cases to an extension officer.
+- **Doses only from the label.** Pesticide doses must only come from label text placed in the context. The model is
+  trained to refuse otherwise, but it must not replace the official label.
+- **Reference prices** come from WFP market data; some markets stopped reporting years ago, so always pass current
+  local references.
+- **Benchmark size.** The released benchmark uses 15 examples per task and split, sized to a free T4 budget; the full
+  frozen test set has 948 rows.
+
+## Open items
+
+| Item | Status |
+| --- | --- |
+| **Adaption Visualize report** | to do: screenshots of the dataset views (task balance, languages, outliers) go in `assets/adaption-visualize/`, plus a short summary here and a `Visualize` row in `configs/project_agro.json` → `training_steps` |
+| Demo video | to do: link at the top of this page |
+| Live demo redeploy | the Space build fix (adapter loaded on CPU first, as ZeroGPU requires) ships with the next Release run (`stage = demo`) |
+| Real marketplace messages | `data/seeds/manual_listings.csv` is empty; real anonymised messages would become the `test_real` split |
+| Sources of the symptom table | `source_url` and `verified_by` in `data/seeds/symptom_table.csv` are still to be filled |
+| Pidgin review | native-speaker review of `data/lexicon/pcm_review_sheet.csv` |
+| Step-marker token | retrain with a tokenizer that has `<think>` tokens (or without worked steps), so the stray token disappears at the source |
+
+## Licence and acknowledgements
+
+Code and adapter: Apache-2.0. Dataset: CC BY 4.0. WFP price data: CC BY-IGO (World Food Programme, via HDX).
+Training and data adaptation by [Adaption](https://adaptionlabs.ai), as part of the Adaptive Intelligence Challenge.
+Base model: [Qwen/Qwen3-4B-Base](https://huggingface.co/Qwen/Qwen3-4B-Base).
+
+Author: Patricia Ornella Ngounou Tchuinteu, for [NEMA](https://nema-koql.onrender.com).
