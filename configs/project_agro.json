@@ -95,5 +95,44 @@
       "target_win_rate": 0.95
     }
   },
-  "adaption_run_id": "c993b138-e301-4b08-8918-6855b19d03e5"
+  "adaption_run_id": "c993b138-e301-4b08-8918-6855b19d03e5",
+  "advisory_data": {
+    "domains": [
+      "agriculture"
+    ],
+    "rows": 3000,
+    "prompt_file": "configs/advisory_prompt_agro.txt",
+    "parts": {
+      "fr": {
+        "dataset_id": "38b10471-1273-4ea8-a724-19fefcc58587",
+        "key": "de618f5573d8e38181c0324d1d66c2329113ad2c",
+        "attempt": 0,
+        "rows_requested": 1350,
+        "status": "succeeded",
+        "language_read": "French",
+        "constraints_status": "applied",
+        "row_count": 1350
+      },
+      "en": {
+        "dataset_id": "172fc97b-578b-4d43-aa81-875ad1bc5aa1",
+        "key": "5c2a33c9b724e94de9076b1438fd27221d78fedd",
+        "attempt": 0,
+        "rows_requested": 900,
+        "status": "succeeded",
+        "language_read": "English",
+        "constraints_status": "applied",
+        "row_count": 900
+      },
+      "pcm": {
+        "dataset_id": "4e2e2b6f-12e8-4867-8fd4-89790c4ea915",
+        "key": "7f0171bc3b577910abf7adece5cdd5cc8045559a",
+        "attempt": 0,
+        "rows_requested": 750,
+        "status": "succeeded",
+        "language_read": "English",
+        "constraints_status": "applied",
+        "row_count": 750
+      }
+    }
+  }
 }
