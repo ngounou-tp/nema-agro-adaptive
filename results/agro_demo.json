@@ -6,7 +6,7 @@
   "smoke_test": {
     "task": "agro_listing_extract",
     "input": "Message date: 2026-10-23\nMessage: Qui veut du taro? 30 sacs de 100 kg frais a Tchollire, prix 855 mille pour l'ensemble. Dispo demain.",
-    "adapted": "{\"available_from\": \"2026-10-24\", \"contact\": null, \"currency\": \"XAF\", \"intent\": \"sell\", \"location\": \"Tcholliré\", \"price\": 855000, \"price_basis\": \"total\", \"product\": \"taro\", \"quality\": \"fresh\", \"quantity\": 30, \"quantity_kg\": 3000, \"unit\": \"bag_100kg\"}",
+    "adapted": "{\n  \"available_from\": \"2026-10-24\",\n  \"contact\": null,\n  \"currency\": \"XAF\",\n  \"intent\": \"sell\",\n  \"location\": \"Tcholliré\",\n  \"price\": 855000,\n  \"price_basis\": \"total\",\n  \"product\": \"taro\",\n  \"quality\": \"fresh\",\n  \"quantity\": 30,\n  \"quantity_kg\": 3000,\n  \"unit\": \"bag_100kg\"\n}",
     "base": "{\n  \"intent\": \"sell\",\n  \"product\": \"taro\",\n  \"quantity\": 30,\n  \"unit\": \"bag_100kg\",\n  \"quantity_kg\": 3000,\n  \"price\": 855000,\n  \"price_basis\": \"total\",\n  \"currency\": \"mille\",\n  \"location\": \"Tchollire\",\n  \"available_from\": \"2026-10-24\",\n  \"quality\": \"frais\",\n  \"contact\": null\n}"
   },
   "screenshot": "assets/demo.png"
