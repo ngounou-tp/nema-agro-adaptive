@@ -287,6 +287,10 @@ class CleanAnswerTests(unittest.TestCase):
         self.assertEqual(clean('useRalative\n\nuseRalative\n\n{"a": 1}useRalative'), '{"a": 1}')
         self.assertEqual(clean('<think>\n2 x 3 = 6\n</think>\n\n{"a": 6}'), '{"a": 6}')
 
+    def test_marker_decoded_as_replacement_character(self):
+        # seen on the live Space: the same stray token decodes as U+FFFD with its tokenizer version
+        self.assertEqual(clean('�\n\n\n�\n\n\n{"unit": "kg", "quantity_kg": 100}�'), '{"unit": "kg", "quantity_kg": 100}')
+
     def test_answers_without_markers_are_left_as_written(self):
         chatty = 'Here is the JSON:\n```json\n{"a": 1}\n```'
         self.assertEqual(clean(chatty), chatty)

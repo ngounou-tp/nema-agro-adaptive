@@ -42,7 +42,8 @@ def task_choices(project):
 
 # Same as src/eval/run_eval.py clean() (this file runs alone on the Space). Qwen3-4B-Base has no trained <think>
 # tokens, so the model writes token 88372 ("useRalative") around its worked steps: keep only the answer.
-STEP_MARKERS = ("<think>", "</think>", "useRalative")
+STEP_MARKERS = ("<think>", "</think>", "useRalative", "�")  # the marker token decodes as "useRalative" or, with
+# other tokenizer versions, as a replacement character
 
 
 def clean(text: str) -> str:
@@ -86,6 +87,14 @@ if not USE_4BIT:
 model.eval()
 
 
+def pretty(text: str) -> str:
+    """Valid JSON is shown indented, the same way for both models; anything else is shown as written."""
+    try:
+        return json.dumps(json.loads(text), indent=2, ensure_ascii=False)
+    except ValueError:
+        return text
+
+
 @gpu
 def run(project, task, user_input, context, compare):
     t = TASKS[project][task]
@@ -99,7 +108,7 @@ def run(project, task, user_input, context, compare):
 
     def gen():
         out = model.generate(**ids, max_new_tokens=1300, do_sample=False, pad_token_id=tok.eos_token_id)
-        return clean(tok.decode(out[0][ids["input_ids"].shape[1]:], skip_special_tokens=True))
+        return pretty(clean(tok.decode(out[0][ids["input_ids"].shape[1]:], skip_special_tokens=True)))
 
     model.set_adapter(project)
     adapted = gen()

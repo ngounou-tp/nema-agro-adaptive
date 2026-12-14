@@ -115,7 +115,8 @@ def render(tok, text: str) -> str:
 
 # Qwen3-4B-Base has no trained <think> / </think> tokens: LoRA does not train the vocabulary, so the adapted model
 # writes token 88372 ("useRalative") where it opens and closes its worked steps, and once more at the end.
-STEP_MARKERS = ("<think>", "</think>", "useRalative")
+STEP_MARKERS = ("<think>", "</think>", "useRalative", "�")  # the marker token decodes as "useRalative" or, with
+# other tokenizer versions, as a replacement character
 
 
 def clean(text: str) -> str:
