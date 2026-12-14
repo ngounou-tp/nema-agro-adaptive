@@ -198,13 +198,15 @@ nothing useful to a Cameroonian farmer, so the next training run replaces them (
 1. **Advisory data written for Cameroon.** Adaption generates farm advice from a written brief
    (`configs/advisory_prompt_agro.txt`): growing practice by agro-ecological zone, pests, post-harvest, selling,
    cooperatives, crop residues and climate risk. Answers are short and practical, with strict pesticide rules. There
-   is one request per language (45% French, 30% English, 25% Pidgin), and the domain is locked to agriculture
+   is one request per language (45% French, 30% English, 25% Pidgin), about 3,000 rows sized to the credits
+   available (a reserve is kept for the training), and the domain is locked to agriculture
    (`automation/advisory.py`).
 2. **Every advisory row is checked** (`src/advisory_quality.py`). A row is rejected when it is off-topic, outside
    Cameroon's region, essay-length, markdown, about an image, or gives an invented chemical dose. Of run 2's 28,879
    augmented rows, 111 pass.
 3. **More exact-label rows for the six tasks.** They are generated with new seeds after the test split, so the frozen
-   test set does not change: the six tasks grow from 5,105 to 20,673 rows, and stay the core of the file.
+   test set does not change: the six tasks grow from 5,105 to 32,859 rows (5,000 to 7,000 per task), so the
+   training file keeps run 2's size without paying for it.
 4. **Quality gates stop the launch before any credits are spent** (`configs/advisory_agro.json`):
    - the file has at least as many rows as run 2's (34,134);
    - advisory rows are at most half of it;

@@ -40,7 +40,8 @@ PROJECTS = {
         # train-only files: added to train.jsonl AFTER the split (never to the test set). Optional: skipped if absent.
         "train_only": ["gen_agro_calc_extra.jsonl", "gen_agro_safety_hard.jsonl", "gen_marketplace_extra.jsonl",
                        "gen_agro_calc_extra2.jsonl", "gen_agro_knowledge_extra.jsonl",
-                       "gen_agro_safety_hard_extra.jsonl"],
+                       "gen_agro_safety_hard_extra.jsonl", "gen_agro_calc_extra3.jsonl",
+                       "gen_agro_knowledge_extra2.jsonl"],
         # the rows AutoScientist run 1 trained on: always kept, so a new training file is never smaller or less varied
         "previous_training": ROOT / "data" / "seeds" / "agro_previous_training.jsonl",
     },

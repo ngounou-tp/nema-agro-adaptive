@@ -15,6 +15,10 @@ python -m src.generators.gen_marketplace --n 8000 --seed 17 --out data/build/gen
 python -m src.generators.gen_agro_calc --n 6000 --seed 19 --out data/build/gen_agro_calc_extra2.jsonl
 python -m src.generators.gen_agro_knowledge --n 3000 --seed 23 --out data/build/gen_agro_knowledge_extra.jsonl
 python -m src.generators.gen_agro_safety_hard --n 1000 --seed 43 --out data/build/gen_agro_safety_hard_extra.jsonl
+# about 12,000 more for the tasks with fewer rows (price, ledger, lot record, triage, safety; marketplace has the most):
+# with ~3,000 advisory rows (configs/advisory_agro.json, sized to the credits) the file keeps run 2's size
+python -m src.generators.gen_agro_calc --n 8000 --seed 37 --out data/build/gen_agro_calc_extra3.jsonl
+python -m src.generators.gen_agro_knowledge --n 4500 --seed 41 --out data/build/gen_agro_knowledge_extra2.jsonl
 python -m src.build_dataset --project agro > /dev/null
 python -c "import json
 s = json.load(open('data/build/agro/stats.json'))

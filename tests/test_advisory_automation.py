@@ -161,6 +161,18 @@ class AdvisoryTests(unittest.TestCase):
         self.assertEqual(self.real(), [])
         self.assertNotIn("advisory_data", self.cfg())
 
+    def test_the_training_reserve_is_never_spent_on_advisory_data(self):
+        # 100 rows cost 200 credits here: 250 available would pay for them, but not with 100 kept for training
+        self.fake = FakeWithInvent(credits=250)
+        (self.root / "configs" / "advisory_agro.json").write_text(json.dumps({**SETTINGS, "credit_reserve": 100}),
+                                                                   encoding="utf-8")
+        with self.assertRaises(SystemExit):
+            advisory.generate()
+        self.assertEqual(self.real(), [])
+        self.fake = FakeWithInvent(credits=300)
+        advisory.generate()
+        self.assertEqual(len(self.real()), 3)
+
     def test_no_dataset_id_stops(self):
         self.fake = FakeWithInvent(no_id=True)
         with self.assertRaises(SystemExit):

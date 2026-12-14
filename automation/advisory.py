@@ -103,7 +103,11 @@ def estimate():
         total += r.estimated_credits
         available = r.available_credits
         lines.append(f"| {lang} | {req['rows']} | {r.estimated_credits:,.0f} |")
+    reserve = float(s.get("credit_reserve", 0))
     lines.append(f"\nTotal: about {total:,.0f} credits" + (f" ({available:,.0f} available)." if available is not None else "."))
+    if available is not None and total > available - reserve:
+        lines.append(f"\n**Launch would stop:** {reserve:,.0f} credits are kept for the training "
+                     "(credit_reserve). Add credits or lower **advisory_rows**.")
     gh_summary("\n".join(lines))
     gh_output(state="ready")
 
@@ -124,9 +128,11 @@ def generate():
     if todo:  # never start some parts and run out of credits half-way: check the whole bill first
         quotes = [invent(c, p, lang, req, domains, estimate=True) for lang, req in todo.items()]
         need, have = sum(q.estimated_credits for q in quotes), quotes[-1].available_credits
-        if have is not None and need > have:
-            fail(f"The advisory data needs about {need:,.0f} Adaption credits and {have:,.0f} are available. Add "
-                 f"credits, or lower the rows (workflow input **advisory_rows**, now {s['rows']}).")
+        reserve = float(s.get("credit_reserve", 0))
+        if have is not None and need > have - reserve:
+            fail(f"The advisory data needs about {need:,.0f} Adaption credits; {have:,.0f} are available and "
+                 f"{reserve:,.0f} are kept for the AutoScientist training (configs/advisory_{p}.json -> "
+                 f"credit_reserve). Add credits, or lower the rows (workflow input **advisory_rows**, now {s['rows']}).")
     for lang, req in todo.items():
         r = invent(c, p, lang, req, domains, estimate=False)
         if not r.id:
