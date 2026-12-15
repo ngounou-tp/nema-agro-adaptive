@@ -22,8 +22,15 @@ KAGGLE_MODEL_LICENCE = {"apache-2.0": "Apache 2.0", "mit": "MIT"}
 
 
 def kaggle_model_licence(cfg: dict) -> str:
-    """Translate the Hugging Face-style SPDX id to Kaggle Models' display name."""
-    return KAGGLE_MODEL_LICENCE.get(str(cfg.get("license", "")).lower(), "Apache 2.0")
+    """Translate the Hugging Face-style SPDX id to Kaggle Models' display name. A licence without a Kaggle name
+    (license: other, e.g. Llama 4) needs `kaggle_license` in the config: it is never published as Apache 2.0."""
+    if cfg.get("kaggle_license"):
+        return cfg["kaggle_license"]
+    lic = str(cfg.get("license", "")).lower()
+    if lic not in KAGGLE_MODEL_LICENCE:
+        fail(f"The model licence `{lic}` has no Kaggle name: set `kaggle_license` in configs/project_<p>.json "
+             "(as Kaggle lists it).")
+    return KAGGLE_MODEL_LICENCE[lic]
 
 
 def body(card: str) -> str:
@@ -168,7 +175,7 @@ def publish_kaggle_model(a, p, cfg, rel, token):
     card = (rel / "model" / "README.md").read_text(encoding="utf-8")
     mfolder = Path(tempfile.mkdtemp())
     (mfolder / "model-metadata.json").write_text(json.dumps({
-        "ownerSlug": owner, "slug": slug, "title": f"{names['title']} LoRA", "subtitle": fit(cfg["one_line"], 20, 80),
+        "ownerSlug": owner, "slug": slug, "title": cfg.get("model_name") or f"{names['title']} LoRA", "subtitle": fit(cfg["one_line"], 20, 80),
         # Kaggle validates the parent model's license separately from its variation.
         "licenseName": licence, "isPrivate": False, "description": body(card)}, indent=2, ensure_ascii=False))
     if exists(lambda: a.model_get(f"{owner}/{slug}")):

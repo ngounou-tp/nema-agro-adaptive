@@ -74,6 +74,13 @@ def main(project, adapter_dir):
     safety_path = ROOT / "results" / f"{project}_safety.md"
     safety = (safety_path.read_text(encoding="utf-8").strip() if safety_path.exists()
               else "Not measured in this release (the benchmark did not include the `test_redteam` split).")
+    measured = os.environ.get("BENCHMARK", "kaggle") != "none"  # none: base too big for the free benchmark
+    if not measured:  # the results files belong to an earlier model: never shown as this one's
+        results = (f"**Not benchmarked.** `{cfg['base_model']}` does not fit the free Kaggle T4 that runs "
+                   f"{cfg['bench_name']}, so this adapter has no score on the frozen test set yet (its `test_id`, "
+                   "`test_ood` and `test_redteam` splits are in the dataset). The commands under *Reproduce* run it "
+                   "on a GPU that holds the base model in 4-bit (about 60 GB).")
+        safety = "Not measured in this release (no benchmark run; see Results)."
     ac = adapter_config(cfg, adapter_dir)
     train = read_jsonl(BUILD / project / "train.jsonl")
     final = BUILD / project / "final_train.jsonl"
@@ -89,7 +96,9 @@ def main(project, adapter_dir):
 
     steps, _ = drop_unproven(cfg["training_steps"])  # a row still saying REPLACE is a claim nothing backs
     common = {
-        "BASE_MODEL": cfg["base_model"], "LICENSE": cfg["license"], "DATA_LICENSE": cfg["data_license"],
+        "BASE_MODEL": cfg["base_model"], "DATA_LICENSE": cfg["data_license"],
+        # license: other needs its name and link in the header (e.g. the Llama 4 licence)
+        "LICENSE": cfg["license"] + "".join(f"\n{k}: {cfg[k]}" for k in ("license_name", "license_link") if cfg.get(k)),
         "LANGUAGES_YAML": yaml_list(cfg["languages"]), "TAGS_YAML": yaml_list(cfg["tags"]),
         "HF_DATASET": cfg["hf_dataset_repo"], "HF_MODEL": cfg["hf_model_repo"], "MODEL_NAME": cfg["model_name"],
         "DATASET_NAME": cfg["model_name"].replace("LoRA", "dataset"), "ONE_LINE": cfg["one_line"],
@@ -125,7 +134,7 @@ def main(project, adapter_dir):
         ex = next(r for r in train + test if r["task"] == t)
         prompts.append(f"## {t}\n\n```text\n{full_prompt(ex)}\n```\n\nExpected answer:\n\n```json\n{ex['completion']}\n```\n")
     (out / "model" / "prompts.md").write_text("\n".join(prompts), encoding="utf-8")
-    if res_path.exists():
+    if res_path.exists() and measured:
         for f in (ROOT / "results").glob(f"{project}_*"):
             shutil.copy(f, out / "model" / f.name)
     # dataset files

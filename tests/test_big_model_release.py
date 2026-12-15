@@ -1,0 +1,130 @@
+"""A model too big for the free Kaggle T4 (e.g. Llama-4-Scout, trained in the Adaption app): base resolution, the size
+gate, the adapter-config fix, the benchmark through Adaption's inference API and the licence guard. No network.
+
+Run:  python -m unittest tests.test_big_model_release
+"""
+from __future__ import annotations
+
+import json
+import os
+import tempfile
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
+
+from automation import hosted_eval, publish_all, resolve
+
+SCOUT = "meta-llama/Llama-4-Scout-17B-16E-Instruct"
+
+
+class Hub:
+    def __init__(self, params=None):
+        self.params, self.uploads = params or {}, []
+
+    def model_info(self, name, **kw):
+        if name not in self.params:
+            raise KeyError(name)
+        return SimpleNamespace(safetensors=SimpleNamespace(total=self.params[name]))
+
+    def upload_file(self, **kw):
+        self.uploads.append(kw)
+
+
+class ResolveTests(unittest.TestCase):
+    def test_adaptions_training_copy_resolves_to_the_official_base(self):
+        hub = Hub({SCOUT: 108.6e9})
+        self.assertEqual(resolve.resolve_base(hub, ["togethercomputer/Llama-4-Scout-17B-16E-Instruct_bnb_4bit_t"]), SCOUT)
+
+    def test_the_size_gate(self):
+        hub = Hub({SCOUT: 108.6e9, "Qwen/Qwen3-4B-Base": 4.02e9})
+        self.assertGreater(resolve.base_params(hub, SCOUT), resolve.MAX_BENCHMARK_PARAMS)
+        self.assertLess(resolve.base_params(hub, "Qwen/Qwen3-4B-Base"), resolve.MAX_BENCHMARK_PARAMS)
+        self.assertGreater(resolve.base_params(Hub(), SCOUT), resolve.MAX_BENCHMARK_PARAMS)  # from the name: 17B x 16E
+
+    def test_the_adapter_config_names_the_official_base(self):
+        hub = Hub()
+        cfg = {"base_model_name_or_path": "togethercomputer/Llama-4-Scout-17B-16E-Instruct_bnb_4bit_t", "r": 64}
+        resolve.fix_adapter_base(hub, "me/lora", cfg, SCOUT)
+        sent = json.loads(hub.uploads[0]["path_or_fileobj"])
+        self.assertEqual((sent["base_model_name_or_path"], sent["r"]), (SCOUT, 64))
+        resolve.fix_adapter_base(hub, "me/lora", {"base_model_name_or_path": SCOUT}, SCOUT)
+        resolve.fix_adapter_base(hub, "me/lora", {"base_model_name_or_path": "Qwen/Qwen3-4B-Base"}, SCOUT)
+        self.assertEqual(len(hub.uploads), 1)  # already right, or another model entirely: left alone
+
+
+class LicenceTests(unittest.TestCase):
+    def test_a_licence_kaggle_does_not_name_is_never_published_as_apache(self):
+        self.assertEqual(publish_all.kaggle_model_licence({"license": "apache-2.0"}), "Apache 2.0")
+        self.assertEqual(publish_all.kaggle_model_licence({"license": "other", "kaggle_license": "Llama 4"}), "Llama 4")
+        with mock.patch.dict(os.environ, {"GITHUB_STEP_SUMMARY": ""}), self.assertRaises(SystemExit):
+            publish_all.kaggle_model_licence({"license": "other"})
+
+
+class HostedEvalTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        root = Path(self.tmp.name)
+        (root / "configs").mkdir()
+        (root / "results").mkdir()
+        build = root / "build"
+        (build / "agro").mkdir(parents=True)
+        rows = [{"id": f"t{i}", "task": "agro_unit_price", "split": "test_id", "lang": "en", "context": "",
+                 "prompt": f"Task: agro_unit_price. Q{i}", "completion": json.dumps({"total_price": i})} for i in range(4)]
+        (build / "agro" / "test.jsonl").write_text("\n".join(json.dumps(r) for r in rows), encoding="utf-8")
+        (build / "agro" / "train.jsonl").write_text("\n".join(json.dumps({**r, "id": f"x{i}"}) for i, r in enumerate(rows)),
+                                                     encoding="utf-8")
+        self.cfg = root / "configs" / "project_agro.json"
+        self.cfg.write_text(json.dumps({"base_model": SCOUT, "hosted_model": "adaption_scout_run", "per_bucket": 2}),
+                            encoding="utf-8")
+        self.calls = []
+
+        def create(model, messages, max_tokens, temperature):
+            self.calls.append((model, messages[0]["content"], temperature))
+            n = messages[0]["content"].rsplit("Q", 1)[-1]
+            answer = json.dumps({"total_price": int(n)}) if model == "adaption_scout_run" else "I think 42"
+            return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=answer))])
+
+        self.client = SimpleNamespace(
+            chat=SimpleNamespace(completions=SimpleNamespace(create=create)),
+            models=SimpleNamespace(list=lambda type: SimpleNamespace(data=[
+                SimpleNamespace(id="adaption_scout_run"), SimpleNamespace(id="meta-llama/Llama-4-Scout-17B-16E-Instruct"),
+                SimpleNamespace(id="other/model")])))
+        self.scored = []
+        self.patches = [mock.patch("automation.common.cfg_path", lambda p: root / "configs" / f"project_{p}.json"),
+                        mock.patch.object(hosted_eval, "ROOT", root), mock.patch.object(hosted_eval, "BUILD", build),
+                        mock.patch("automation.train.client", lambda: self.client),
+                        mock.patch.object(hosted_eval.subprocess, "run", lambda cmd, **kw: self.scored.append(cmd)),
+                        mock.patch.dict(os.environ, {"PROJECT": "agro", "GITHUB_STEP_SUMMARY": "", "PER_BUCKET": ""})]
+        for p in self.patches:
+            p.start()
+        self.root = root
+
+    def tearDown(self):
+        for p in reversed(self.patches):
+            p.stop()
+        self.tmp.cleanup()
+
+    def test_the_notebooks_files_from_three_runs_through_the_api(self):
+        hosted_eval.main()
+        res = self.root / "results"
+        for name in ("base", "base3shot", "adapted"):
+            rows = [json.loads(l) for l in open(res / f"agro_{name}.jsonl", encoding="utf-8")]
+            self.assertEqual(len(rows), 2)  # per_bucket 2 of the 4 test rows
+        adapted = [json.loads(l) for l in open(res / "agro_adapted.jsonl", encoding="utf-8")]
+        self.assertTrue(all(json.loads(r["output"]) == json.loads(r["completion"]) for r in adapted))
+        self.assertEqual({m for m, _, _ in self.calls}, {SCOUT, "adaption_scout_run"})  # the base found in /models
+        self.assertEqual({t for _, _, t in self.calls}, {0})  # greedy, as on the GPU
+        self.assertTrue(any("Example 1:" in text for m, text, _ in self.calls if m == SCOUT))  # the 3-shot baseline
+        meta = json.loads((res / "agro_meta.json").read_text(encoding="utf-8"))
+        self.assertEqual((meta["examples"], meta["adapter"], meta["base"]), (2, "adaption_scout_run", SCOUT))
+        self.assertIn("src.eval.score", self.scored[0])
+
+    def test_a_base_adaption_does_not_serve_stops(self):
+        self.client.models = SimpleNamespace(list=lambda type: SimpleNamespace(data=[SimpleNamespace(id="other/model")]))
+        with self.assertRaises(SystemExit):
+            hosted_eval.main()
+
+
+if __name__ == "__main__":
+    unittest.main()

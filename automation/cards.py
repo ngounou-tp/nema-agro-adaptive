@@ -26,6 +26,7 @@ from automation.training_record import drop_unproven, pidgin_limitation
 from src.common import BUILD
 
 AUTO_TAG = "(measured on the benchmark)"
+NOT_MEASURED_TAG = "(this release)"
 ANALYSIS_STEP = "Analyse & visualise"
 
 
@@ -151,15 +152,21 @@ def main():
     p = project()
     cfg, st = load_cfg(p), load_state()
     meta_f, review_f = ROOT / "results" / f"{p}_meta.json", ROOT / "results" / f"{p}_review.json"
-    if not meta_f.exists() or not review_f.exists():
+    measured = env("BENCHMARK", "kaggle") != "none"  # none: a base too big for the free benchmark (automation/resolve)
+    if measured and (not meta_f.exists() or not review_f.exists()):
         fail("Benchmark results are missing: run the benchmark first (stage=all).")
-    meta, review = json.loads(meta_f.read_text()), json.loads(review_f.read_text())
+    meta, review = (json.loads(meta_f.read_text()), json.loads(review_f.read_text())) if measured else ({}, {})
 
-    cfg["eval_time"] = f"{meta['eval_time']} on {meta['gpu_count']} x {meta['gpu']}"
-    cfg["per_bucket"] = meta["per_bucket"]
+    if measured:
+        cfg["eval_time"] = f"{meta['eval_time']} on {meta['gpu_count']} x {meta['gpu']}"
+        cfg["per_bucket"] = meta["per_bucket"]
     cfg["kaggle_notebook_url"] = st.get("notebook_url", cfg.get("kaggle_notebook_url"))
     # honest reporting of weak tasks: replace the previous measured lines with today's
-    lim = [l for l in cfg.get("limitations", "").split("\n") if AUTO_TAG not in l]
+    lim = [l for l in cfg.get("limitations", "").split("\n") if AUTO_TAG not in l and NOT_MEASURED_TAG not in l]
+    if not measured:
+        lim.append(f"- Not benchmarked {NOT_MEASURED_TAG}: `{cfg['base_model']}` does not fit the free Kaggle T4 that "
+                   "runs CamAgriBench, so this release has no benchmark score, offline (GGUF) build or live demo. The "
+                   "win rate is AutoScientist's own evaluation against the base model.")
     for t in review.get("regressions", []):
         pt = review["per_task"][t]
         lim.append(f"- `{t}`: the adapted model scores {pt['adapted']:.0%} vs {pt['base']:.0%} for the base model "

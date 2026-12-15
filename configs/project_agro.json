@@ -3,7 +3,7 @@
   "author": "Patricia Ornella Ngounou Tchuinteu",
   "hf_user": "ngounou-tp",
   "kaggle_user": "patriciatchuinteu",
-  "model_name": "NEMA-Agro LoRA",
+  "model_name": "Llama-4-Scout NEMA-Agro LoRA",
   "hf_model_repo": "ngounou-tp/nema-agro-lora",
   "hf_dataset_repo": "ngounou-tp/nema-agro-dataset",
   "kaggle_model_handle": "patriciatchuinteu/nema-agro/transformers/lora-v1",
@@ -11,8 +11,8 @@
   "kaggle_notebook_url": "https://www.kaggle.com/code/patriciatchuinteu/nema-agro-eval",
   "github_repo": "https://github.com/ngounou-tp/nema-agro-adaptive",
   "project_url": "https://nema-koql.onrender.com",
-  "base_model": "Qwen/Qwen3-4B-Base",
-  "license": "apache-2.0",
+  "base_model": "meta-llama/Llama-4-Scout-17B-16E-Instruct",
+  "license": "other",
   "data_license": "cc-by-4.0",
   "languages": [
     "fr",
@@ -28,7 +28,9 @@
     "autoscientist",
     "information-extraction",
     "french",
-    "pidgin"
+    "pidgin",
+    "llama-4",
+    "built-with-llama"
   ],
   "lora_name": "nema-agro",
   "bench_name": "CamAgriBench v1",
@@ -60,7 +62,7 @@
     [
       "AutoScientist",
       "AutoScientist",
-      "Run 1 (lr 1e-5, 2,147 rows): win rate 83%. Run 2 c993b138 (Qwen/Qwen3-4B-Base, lr 1e-4, 3 epochs, loss on answers only, 34,134 rows): win rate 90%, chosen"
+      "Run 1 (Qwen3-4B, lr 1e-5, 2,147 rows): win rate 83%. Run 2 c993b138 (Qwen/Qwen3-4B-Base, lr 1e-4, 3 epochs, 34,134 rows): win rate 90%, released on 10 December with a 97.4% CamAgriBench score. Run a9a15ca5 (meta-llama/Llama-4-Scout-17B-16E-Instruct, started in the Adaption app: LoRA r 64, alpha 128, 2 epochs, learning rate 2e-4, cosine; on 'nema-agro-train-3378a55d (augmented)', 38,160 rows): this release"
     ],
     [
       "Training file",
@@ -68,7 +70,7 @@
       "AutoScientist run a9a15ca5 was started in the Adaption app on the dataset 'nema-agro-train-3378a55d (augmented)' (38160 rows); the dataset card's analysis describes what it holds."
     ]
   ],
-  "limitations": "- Synthetic messages cannot cover every way people write; real-message accuracy is reported separately when available.\n- Pidgin spelling is not standardised; quality varies.\n- Pest and disease triage only chooses among problems listed in the context table; it is not a diagnosis. Severe or unknown cases are sent to an extension officer.\n- The model must never be used to set pesticide doses without the official label; doses only come from label text placed in the context.\n- Prices and conversion factors in training contexts are examples; always pass current local references.\n- Reference prices in agro_unit_price come from real WFP market data (HDX); some markets stopped reporting years ago, so a reference can be several years old.\n- Free-text farm advice (the advisory rows) is not benchmarked, since the benchmark covers the six structured tasks, and has not been reviewed by an agronomist.",
+  "limitations": "- Synthetic messages cannot cover every way people write; real-message accuracy is reported separately when available.\n- Pidgin spelling is not standardised; quality varies.\n- Pest and disease triage only chooses among problems listed in the context table; it is not a diagnosis. Severe or unknown cases are sent to an extension officer.\n- The model must never be used to set pesticide doses without the official label; doses only come from label text placed in the context.\n- Prices and conversion factors in training contexts are examples; always pass current local references.\n- Reference prices in agro_unit_price come from real WFP market data (HDX); some markets stopped reporting years ago, so a reference can be several years old.\n- Free-text farm advice (the advisory rows) is not benchmarked, since the benchmark covers the six structured tasks, and has not been reviewed by an agronomist.\n- Built with Llama: the adapter follows the Llama 4 Community Licence of its base model, which is gated on Hugging Face (accept its licence to load it). Loading the 109B-parameter base needs about 60 GB of GPU memory in 4-bit.",
   "how_made": "1. Python generators (src/generators/) produced messages and tables with exact labels in fr/en/pcm.\n2. A test set was split off and frozen before any upload (15% random + held-out templates, towns, items + red team).\n3. The model was trained in the Adaption app (AutoScientist run a9a15ca5) on the dataset 'nema-agro-train-3378a55d (augmented)'; the Analysis section below is measured on that dataset.",
   "sources": [
     [
@@ -151,5 +153,10 @@
   },
   "synced_runs": {
     "a9a15ca5-c9e3-4085-84c5-379696ae6c50": "released"
-  }
+  },
+  "license_name": "llama4",
+  "license_link": "https://github.com/meta-llama/llama-models/blob/main/models/llama4/LICENSE",
+  "kaggle_license": "Llama 4",
+  "hosted_model": "adaption_llama_4_scout_17b_16_nema_agro_train_3378a55d_a9a15ca5",
+  "hosted_base_model": ""
 }

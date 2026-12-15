@@ -62,9 +62,27 @@ env:
   PYTHONUNBUFFERED: "1"
 
 jobs:
+  plan:
+    # Resolves the settings once (copies a new adapter from Adaption) and decides how the model can be measured:
+    # benchmark = kaggle (the base fits the free T4), adaption (too big for it, but Adaption serves the trained model:
+    # CamAgriBench through its inference API) or none (no benchmark: the cards say so). No GGUF or Space unless kaggle.
+    name: Resolve settings, choose the benchmark
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      benchmark: ${{ steps.resolve.outputs.benchmark }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install -q -r requirements.txt kaggle adaption
+      - id: resolve
+        run: python -m automation.resolve
+
   benchmark:
     name: Benchmark on Kaggle GPU
-    if: inputs.stage == 'all'
+    needs: plan
+    if: inputs.stage == 'all' && needs.plan.outputs.benchmark == 'kaggle'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -81,8 +99,8 @@ jobs:
     # Waits for the Kaggle notebook (GPU queue + 1-3 hours of running). At GitHub's 6-hour limit it starts a new run
     # of this workflow with stage = publish, which waits on: you never have to come back and re-run anything.
     name: Wait for the Kaggle benchmark
-    needs: benchmark
-    if: ${{ !cancelled() && (needs.benchmark.result == 'success' || inputs.stage == 'publish') }}
+    needs: [plan, benchmark]
+    if: ${{ !cancelled() && needs.plan.outputs.benchmark == 'kaggle' && (needs.benchmark.result == 'success' || inputs.stage == 'publish') }}
     runs-on: ubuntu-latest
     timeout-minutes: 360
     outputs:
@@ -102,7 +120,8 @@ jobs:
     # Offline build for CPUs (llama.cpp / Ollama). Runs beside the GPU benchmark, needs no Kaggle GPU, and never
     # blocks the release: if it fails, the cards simply do not link an offline build.
     name: Offline build (GGUF for llama.cpp and Ollama)
-    if: inputs.stage == 'all' || inputs.stage == 'gguf'
+    needs: plan
+    if: (inputs.stage == 'all' || inputs.stage == 'gguf') && needs.plan.outputs.benchmark == 'kaggle'
     runs-on: ubuntu-latest
     timeout-minutes: 180
     continue-on-error: true
@@ -149,8 +168,9 @@ jobs:
 
   publish:
     name: Check, cards, publish
-    needs: [await, gguf]   # gguf first, so the model card can link the offline build (it never blocks: continue-on-error)
-    if: ${{ !cancelled() && needs.await.outputs.ready == 'true' }}
+    needs: [plan, await, gguf]   # gguf first, so the model card can link the offline build (it never blocks: continue-on-error)
+    # a model too big to benchmark is published without results (BENCHMARK=none): its cards say it was not measured
+    if: ${{ !cancelled() && (needs.await.outputs.ready == 'true' || (needs.plan.outputs.benchmark != 'kaggle' && inputs.stage != 'demo' && inputs.stage != 'gguf')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -162,15 +182,22 @@ jobs:
       - run: bash scripts/build_all.sh
       - run: python -m automation.resolve
       - name: Download the benchmark results from Kaggle
+        if: needs.plan.outputs.benchmark == 'kaggle'
         run: python -m automation.kaggle_eval fetch
+      - name: Benchmark through Adaption's inference API (a model too big for the free T4)
+        if: needs.plan.outputs.benchmark == 'adaption'
+        run: python -m automation.hosted_eval
       - name: Automatic checks + side-by-side review
+        if: needs.plan.outputs.benchmark != 'none'
         run: python -m automation.review
       - name: Fill and check the cards
         id: cards
         continue-on-error: true
+        env: { BENCHMARK: "${{ needs.plan.outputs.benchmark }}" }
         run: python -m automation.cards
       - name: Publish on Hugging Face and Kaggle (public)
         if: steps.cards.outcome == 'success'
+        env: { BENCHMARK: "${{ needs.plan.outputs.benchmark }}" }
         run: python -m automation.publish_all
       - name: Save the results in the repo
         if: always()
@@ -194,8 +221,8 @@ jobs:
 
   demo:
     name: Live demo (Hugging Face Space)
-    needs: publish
-    if: ${{ !cancelled() && (needs.publish.result == 'success' || inputs.stage == 'demo') }}
+    needs: [plan, publish]
+    if: ${{ !cancelled() && needs.plan.outputs.benchmark == 'kaggle' && (needs.publish.result == 'success' || inputs.stage == 'demo') }}
     runs-on: ubuntu-latest
     timeout-minutes: 75
     steps:

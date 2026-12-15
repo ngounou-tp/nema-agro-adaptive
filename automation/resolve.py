@@ -175,6 +175,48 @@ def published_gguf(api, repo: str) -> str:
 
 
 # --------------------------------------------------------------------------------------- base model
+# Adaption trains on its own copies of some bases (togethercomputer/Llama-4-Scout-17B-16E-Instruct_bnb_4bit_t): the
+# suffix is dropped to find the official model on the Hub
+TRAINING_COPY_SUFFIXES = ("_bnb_4bit_t", "_bnb_4bit", "-bnb-4bit")
+# above this size the base does not fit the free Kaggle T4 benchmark (2 x 16 GB), the GGUF build or the Space
+MAX_BENCHMARK_PARAMS = 9e9
+
+
+def official_name(model_id: str) -> str:
+    name = (model_id or "").strip()
+    for suffix in TRAINING_COPY_SUFFIXES:
+        name = name.split(suffix)[0]
+    return name
+
+
+def base_params(api, base: str) -> float | None:
+    """Parameter count of the base model from the Hub's safetensors metadata, else read from its name (17B-16E ->
+    a mixture of 16 experts of 17B active parameters, counted as more than the limit). None when unknown."""
+    try:
+        info = api.model_info(base)
+        total = getattr(getattr(info, "safetensors", None), "total", None)
+        if total:
+            return float(total)
+    except Exception:  # noqa: BLE001 - gated or offline: fall back to the name
+        pass
+    m = re.search(r"(\d+(?:\.\d+)?)B(?:-(\d+)E)?", base.split("/")[-1], re.I)
+    if not m:
+        return None
+    return float(m.group(1)) * 1e9 * (int(m.group(2)) if m.group(2) else 1)
+
+
+def fix_adapter_base(api, repo: str, adapter_cfg: dict, base: str) -> None:
+    """An adapter copied from Adaption can name Adaption's training copy as its base, which is not on the Hub: PEFT
+    could not load it. Its adapter_config.json is given the official base instead."""
+    named = adapter_cfg.get("base_model_name_or_path", "")
+    if not named or named == base or official_name(named).split("/")[-1] != base.split("/")[-1]:
+        return
+    fixed = {**adapter_cfg, "base_model_name_or_path": base}
+    api.upload_file(path_or_fileobj=json.dumps(fixed, indent=2).encode(), path_in_repo="adapter_config.json",
+                    repo_id=repo, commit_message=f"adapter_config.json: base model {base} (was Adaption's copy {named})")
+    print(f"adapter_config.json now names {base} (was {named})")
+
+
 def resolve_base(api, candidates):
     """First candidate that exists on the Hub. Adaption sometimes records an internal id (togethercomputer/...):
     then the same model name is tried under its official organisation."""
@@ -182,7 +224,7 @@ def resolve_base(api, candidates):
     for c in candidates:
         if not c or is_placeholder(c):
             continue
-        c = c.strip().split()[0]
+        c = official_name(c.strip().split()[0])
         options = [c]
         name = c.split("/")[-1]
         if not c.startswith(("Qwen/", "google/", "meta-llama/", "mistralai/", "microsoft/")):
@@ -240,8 +282,15 @@ def main():
     except Exception as e:
         fail(f"`{adapter}` has no adapter_config.json ({e}). It must contain the LoRA adapter files from Adaption's export.")
 
-    base = resolve_base(api, [env("BASE_MODEL"), cfg.get("base_model"), getattr(run, "model", None),
+    # the chosen run's own model first: its adapter only works on the base it was trained on
+    run_model = getattr(run, "model", None) if chosen else None
+    base = resolve_base(api, [env("BASE_MODEL"), run_model, cfg.get("base_model"), getattr(run, "model", None),
                               adapter_cfg.get("base_model_name_or_path")])
+    fix_adapter_base(api, adapter, adapter_cfg, base)
+    params = base_params(api, base)
+    # too big for the free T4: measured through Adaption's inference API when it serves the model, else not at all
+    benchmark = ("kaggle" if params is None or params <= MAX_BENCHMARK_PARAMS
+                 else "adaption" if cfg.get("hosted_model") else "none")
 
     # the run's own figure first: a value saved in the config may belong to an earlier run
     winrate = env("WINRATE")
@@ -290,16 +339,23 @@ def main():
              "kernel_id": f"{kaggle_user}/{kernel_slug}", "kernel_title": f"{names['title']} eval",
              "notebook_url": cfg["kaggle_notebook_url"], "adaption_run_id": getattr(run, "id", ""),
              "adaption_dataset_id": getattr(run, "dataset_id", "") or "", "winrate": winrate,
-             "licence_problems": lic_problems}
+             "licence_problems": lic_problems, "benchmark": benchmark, "base_params": params}
     save_state(state)
-    gh_output(kernel_id=state["kernel_id"], adapter=adapter, base=base, hf_user=hf_user)
+    gh_output(kernel_id=state["kernel_id"], adapter=adapter, base=base, hf_user=hf_user, benchmark=benchmark)
     gh_summary("### Settings resolved automatically\n\n"
                f"| | |\n|---|---|\n| Hugging Face user | `{hf_user}` |\n| Kaggle user | `{kaggle_user}` |\n"
                f"| Adapter (now public) | [{adapter}](https://huggingface.co/{adapter}) |\n| Base model | `{base}` |\n"
                f"| AutoScientist run | `{state['adaption_run_id'] or 'not read (no ADAPTION_API_KEY)'}` |\n"
                f"| AutoScientist win rate | {winrate or '**missing**: type it in the workflow form, or add ADAPTION_API_KEY'} |\n"
                f"| Dataset licence | `{hf_lic}` (strictest of your sources) |\n"
-               f"| Kaggle notebook | {cfg['kaggle_notebook_url']} |")
+               f"| Kaggle notebook | {cfg['kaggle_notebook_url']} |\n"
+               "| Benchmark | " + ("Kaggle T4" if benchmark == "kaggle" else
+                                   f"Adaption's inference API (`{cfg['hosted_model']}`): the base of about "
+                                   f"{params / 1e9:.0f}B parameters does not fit the free Kaggle T4; no GGUF or Space"
+                                   if benchmark == "adaption" else
+                                   f"**none**: a base of about {params / 1e9:.0f}B parameters does not fit the free "
+                                   "Kaggle T4, the GGUF build or the Space; the cards say the model is not benchmarked")
+               + " |")
     for prob in lic_problems:
         print("::warning::" + prob)
 
