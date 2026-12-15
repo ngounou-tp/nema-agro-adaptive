@@ -61,10 +61,15 @@
       "AutoScientist",
       "AutoScientist",
       "Run 1 (lr 1e-5, 2,147 rows): win rate 83%. Run 2 c993b138 (Qwen/Qwen3-4B-Base, lr 1e-4, 3 epochs, loss on answers only, 34,134 rows): win rate 90%, chosen"
+    ],
+    [
+      "Training file",
+      "Adaption app (read from the API by automation/sync.py)",
+      "AutoScientist run a9a15ca5 was started in the Adaption app on the dataset 'nema-agro-train-3378a55d (augmented)' (38160 rows); the dataset card's analysis describes what it holds."
     ]
   ],
   "limitations": "- Synthetic messages cannot cover every way people write; real-message accuracy is reported separately when available.\n- Pidgin spelling is not standardised; quality varies.\n- Pest and disease triage only chooses among problems listed in the context table; it is not a diagnosis. Severe or unknown cases are sent to an extension officer.\n- The model must never be used to set pesticide doses without the official label; doses only come from label text placed in the context.\n- Prices and conversion factors in training contexts are examples; always pass current local references.\n- Reference prices in agro_unit_price come from real WFP market data (HDX); some markets stopped reporting years ago, so a reference can be several years old.\n- Free-text farm advice (the advisory rows) is not benchmarked, since the benchmark covers the six structured tasks, and has not been reviewed by an agronomist.",
-  "how_made": "1. Python generators (src/generators/) produced messages and tables with exact labels in fr/en/pcm.\n2. A test set was split off and frozen before any upload (15% random + held-out templates, towns, items + red team).\n3. Training rows went through Adaption Adaptive Data (Blueprint rules, expansion, augmentation to 31,023 rows).\n4. The second training file keeps every augmented row plus new training-only rows; rows that overlap the test set, name a held-out town or carry a damaged label are removed (src/previous_data.py).",
+  "how_made": "1. Python generators (src/generators/) produced messages and tables with exact labels in fr/en/pcm.\n2. A test set was split off and frozen before any upload (15% random + held-out templates, towns, items + red team).\n3. The model was trained in the Adaption app (AutoScientist run a9a15ca5) on the dataset 'nema-agro-train-3378a55d (augmented)'; the Analysis section below is measured on that dataset.",
   "sources": [
     [
       "Synthetic generators (this repo)",
@@ -78,62 +83,33 @@
     ]
   ],
   "adaption_training": {
-    "run_id": "98710396-b954-4d6b-9f0f-01606a69da8c",
-    "dataset_id": "3be33ded-eebf-44b9-b707-a85b6b6adc11",
-    "sha256": "3378a55d3afffe489779330eb49e1ac07fede45ba7260fc3e72be3a228761166",
-    "status": "failed",
+    "run_id": "a9a15ca5-c9e3-4085-84c5-379696ae6c50",
+    "dataset_id": "f8b9009c-4a70-486c-a6ff-89e89e7738ca",
+    "status": "succeeded",
     "settings": {
-      "model": "Qwen/Qwen3-4B-Base",
+      "model": "meta-llama/Llama-4-Scout-17B-16E-Instruct",
+      "max_iterations": 3.0,
       "hyperparams": {
-        "learning_rate": 5e-05,
-        "n_epochs": 1.0,
-        "train_on_inputs": false,
+        "training_type": "lora",
+        "n_epochs": 2.0,
+        "learning_rate": 0.0002,
+        "batch_size": "max",
+        "lora_r": 64.0,
+        "lora_alpha": 128.0,
+        "lora_dropout": 0.05,
+        "lora_trainable_modules": "k_proj,o_proj,q_proj,v_proj,shared_expert.gate_proj,shared_expert.up_proj,shared_expert.down_proj,feed_forward.gate_proj,feed_forward.up_proj,feed_forward.down_proj",
         "lr_scheduler_type": "cosine",
-        "warmup_ratio": 0.05
-      },
-      "max_iterations": 1,
-      "target_win_rate": 0.95,
-      "warm_start": {
-        "hf_repo": "ngounou-tp/nema-agro-lora",
-        "revision": "023be0f6d3a692ee2bd8a25eabf5b382cb66331c"
-      },
-      "profile": "budget"
-    },
-    "composition": {
-      "rows": 6676,
-      "by_task": {
-        "agro_listing_extract": 600,
-        "agro_unit_price": 600,
-        "agro_coop_ledger": 600,
-        "agro_trace_record": 600,
-        "agro_symptom_triage": 600,
-        "agro_input_safety": 600,
-        "advisory": 3076
-      },
-      "by_source": {
-        "generated with exact labels": 3600,
-        "previous_augmented": 111,
-        "advisory_generated": 2965
-      },
-      "advisory_rows": 3076,
-      "advisory_languages": {
-        "en": 0.271,
-        "fr": 0.395,
-        "pcm": 0.334
-      },
-      "advisory_generated": 3000,
-      "advisory_generated_kept": 2965,
-      "earlier_augmented": 31023,
-      "earlier_augmented_kept": 2105,
-      "rehearsal": {
-        "per_task": 600,
-        "complete_file_rows": 35935,
-        "left_out": 29259
+        "min_lr_ratio": 0.1,
+        "scheduler_num_cycles": 0.5,
+        "warmup_ratio": 0.05,
+        "max_grad_norm": 1.0,
+        "weight_decay": 0.01,
+        "train_on_inputs": false
       }
     },
-    "attempt": 2
+    "source": "Adaption app"
   },
-  "adaption_run_id": "c993b138-e301-4b08-8918-6855b19d03e5",
+  "adaption_run_id": "a9a15ca5-c9e3-4085-84c5-379696ae6c50",
   "advisory_data": {
     "domains": [
       "agriculture"
@@ -172,5 +148,8 @@
         "row_count": 750
       }
     }
+  },
+  "synced_runs": {
+    "a9a15ca5-c9e3-4085-84c5-379696ae6c50": "released"
   }
 }

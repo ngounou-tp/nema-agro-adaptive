@@ -3,4 +3,3 @@ To publish one run, add a line "run_id: <AutoScientist run id>" or "dataset: <Ad
 (a run trained on a dataset made from it counts too). The line is cleared once the run is recorded.
 
 2026-12-15: publish the model trained in the Adaption app from dataset f8b9009c (38k rows).
-dataset: f8b9009c-4a70-486c-a6ff-89e89e7738ca
