@@ -48,18 +48,58 @@ def chosen_run(c, runs, run_id: str, dataset: str):
         run = next((r for r in runs if r.id == run_id), None) or c.autoscientist.get(run_id)
         return run
     names: dict[str, str] = {}
+    chains: dict[str, set] = {}
     for r in runs:
-        if r.status == "succeeded" and r.dataset_id and r.dataset_id not in names:
-            try:
-                names[r.dataset_id] = getattr(c.datasets.get(r.dataset_id), "name", "") or ""
-            except Exception:  # noqa: BLE001 - the id still matches
-                names[r.dataset_id] = ""
-    matches = [r for r in runs if r.status == "succeeded" and dataset in (r.dataset_id, names.get(r.dataset_id))]
+        if r.status == "succeeded" and r.dataset_id and r.dataset_id not in chains:
+            chains[r.dataset_id] = lineage(c, r.dataset_id, names)
+    # a run started in the app trains on an augmented dataset it makes itself: it matches the dataset it came from too
+    matches = [r for r in runs if r.status == "succeeded" and dataset in chains.get(r.dataset_id, set())]
     if not matches:
-        fail(f"No succeeded AutoScientist run trained on the dataset `{dataset}`. Runs that succeeded: "
-             + (", ".join(f"`{r.id}` on `{names.get(r.dataset_id) or r.dataset_id}`" for r in runs
-                          if r.status == "succeeded") or "none"))
+        fail(f"No succeeded AutoScientist run trained on the dataset `{dataset}` or on a dataset made from it. Runs "
+             "that succeeded: " + (", ".join(f"`{r.id}` on `{names.get(r.dataset_id) or r.dataset_id}`" for r in runs
+                                            if r.status == "succeeded") or "none"))
     return max(matches, key=lambda r: _time(r.created_at))
+
+
+def lineage(c, dataset_id: str, names: dict, limit: int = 8) -> set:
+    """Ids and names of a dataset and of the datasets it was made from (source_dataset_id), up to `limit` steps."""
+    out, seen = set(), set()
+    while dataset_id and dataset_id not in seen and len(seen) < limit:
+        seen.add(dataset_id)
+        out.add(dataset_id)
+        try:
+            d = c.datasets.get(dataset_id)
+        except Exception:  # noqa: BLE001 - the id still matches
+            break
+        name = getattr(d, "name", "") or ""
+        names.setdefault(dataset_id, name)
+        if name:
+            out.add(name)
+        dataset_id = getattr(d, "source_dataset_id", None)
+    return out
+
+
+def request_file() -> dict:
+    """`run_id:` / `dataset:` lines of configs/sync_request.txt (pushing that file runs the sync at once)."""
+    from automation.common import ROOT
+    path = ROOT / "configs" / "sync_request.txt"
+    out = {}
+    if path.exists():
+        for line in path.read_text(encoding="utf-8").splitlines():
+            key, _, value = line.partition(":")
+            if key.strip() in ("run_id", "dataset") and value.strip():
+                out[key.strip()] = value.strip()
+    return out
+
+
+def clear_request() -> None:
+    """Once its run is recorded, the request is cleared, so later runs are found again as usual."""
+    from automation.common import ROOT
+    path = ROOT / "configs" / "sync_request.txt"
+    if path.exists():
+        lines = [l for l in path.read_text(encoding="utf-8").splitlines()
+                 if l.partition(":")[0].strip() not in ("run_id", "dataset")]
+        path.write_text("\n".join(lines).rstrip() + "\n", encoding="utf-8")
 
 
 def release_busy() -> bool:
@@ -117,8 +157,10 @@ def main():
     published_id = load_state().get("adaption_run_id") or cfg.get("adaption_run_id", "")
     runs = list(c.autoscientist.list(limit=50))
     published = next((r for r in runs if r.id == published_id), None)
-    named = env("SYNC_RUN_ID") or env("SYNC_DATASET")
-    run = chosen_run(c, runs, env("SYNC_RUN_ID"), env("SYNC_DATASET")) if named else newest_run(runs, published)
+    req = request_file()
+    run_id, dataset = env("SYNC_RUN_ID") or req.get("run_id", ""), env("SYNC_DATASET") or req.get("dataset", "")
+    named = run_id or dataset
+    run = chosen_run(c, runs, run_id, dataset) if named else newest_run(runs, published)
     if run is not None and run.id == published_id:
         gh_summary(f"Run `{run.id}` is the one already published.")
         gh_output(release="false")
@@ -162,12 +204,13 @@ def main():
         gh_summary(f"AutoScientist {line} succeeded; a Release is already queued or running, so none is started now.")
         gh_output(release="false")
         return
-    dataset = None
+    ds = None
     try:
-        dataset = c.datasets.get(run.dataset_id) if run.dataset_id else None
+        ds = c.datasets.get(run.dataset_id) if run.dataset_id else None
     except Exception as e:  # noqa: BLE001 - only the dataset's name and size are read
         print("could not read the run's dataset:", e)
-    record_app_run(p, run, dataset)
+    record_app_run(p, run, ds)
+    clear_request()
     cfg = load_cfg(p)
     cfg.setdefault("synced_runs", {})[run.id] = "released"
     save_cfg(p, cfg)

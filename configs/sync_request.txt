@@ -1,4 +1,6 @@
 Pushing a change to this file runs the "Sync from Adaption" workflow at once (it also runs every 30 minutes).
-Write one line below saying why, then commit and push.
+To publish one run, add a line "run_id: <AutoScientist run id>" or "dataset: <Adaption dataset id or name>"
+(a run trained on a dataset made from it counts too). The line is cleared once the run is recorded.
 
-2026-12-15: publish the AutoScientist run trained in the Adaption app on the 38k-row training file.
+2026-12-15: publish the model trained in the Adaption app from dataset f8b9009c (38k rows).
+dataset: f8b9009c-4a70-486c-a6ff-89e89e7738ca

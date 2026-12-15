@@ -29,9 +29,11 @@ class FakeClient:
     def __init__(self, runs):
         self.runs = runs
         self.autoscientist = SimpleNamespace(list=lambda limit: list(self.runs))
-        names = {"ds-app-38k": ("nema-agro-train-38k", 38000)}
-        self.datasets = SimpleNamespace(get=lambda i: SimpleNamespace(name=names.get(i, ("my app dataset", 5000))[0],
-                                                                      row_count=names.get(i, ("", 5000))[1]))
+        names = {"ds-app-38k": ("nema-agro-train-38k", 38000, None),
+                 "ds-minted": ("my dataset (augmented by AutoScientist)", 38412, "f8b9009c")}
+        self.datasets = SimpleNamespace(get=lambda i: SimpleNamespace(
+            name=names.get(i, ("my app dataset", 5000, None))[0], row_count=names.get(i, ("", 5000, None))[1],
+            source_dataset_id=names.get(i, ("", 0, None))[2]))
         self.autoscientist.get = lambda rid: next(r for r in self.runs if r.id == rid)
 
 
@@ -40,6 +42,7 @@ class SyncTests(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         root = Path(self.tmp.name)
         (root / "configs").mkdir()
+        self.root = root
         self.cfg_file = root / "configs" / "project_agro.json"
         self.cfg_file.write_text(json.dumps({"adaption_run_id": "old", "training_steps": [["Seed data", "x", "y"]],
                                              "how_made": "run 2 text"}), encoding="utf-8")
@@ -48,6 +51,7 @@ class SyncTests(unittest.TestCase):
         self.client = FakeClient([run("old", hours_ago=100), run("older", hours_ago=200)])
         self.out = root / "out.txt"
         self.patches = [mock.patch("automation.common.cfg_path", lambda p: root / "configs" / f"project_{p}.json"),
+                        mock.patch("automation.common.ROOT", root),
                         mock.patch.object(sync, "load_state", lambda: self.state),
                         mock.patch.object(sync, "release_busy", lambda: self.busy),
                         mock.patch.object(train, "client", lambda: self.client),
@@ -103,6 +107,25 @@ class SyncTests(unittest.TestCase):
             sync.main()
         self.assertTrue(self.release())
         self.assertEqual(self.cfg()["adaption_run_id"], "app-1")
+
+    def test_a_run_on_the_dataset_autoscientist_made_matches_the_dataset_it_came_from(self):
+        good = run("app-run", hours_ago=3)
+        good.dataset_id = "ds-minted"  # augmented by the run itself, from f8b9009c
+        self.client.runs += [good, run("other", hours_ago=1)]
+        with mock.patch.dict(os.environ, {"SYNC_DATASET": "f8b9009c"}):
+            sync.main()
+        self.assertTrue(self.release())
+        self.assertEqual(self.cfg()["adaption_run_id"], "app-run")
+
+    def test_the_request_file_names_the_run_once_then_is_cleared(self):
+        good = run("app-run", hours_ago=3)
+        good.dataset_id = "ds-minted"
+        self.client.runs += [good, run("newer", hours_ago=1)]
+        req = self.root / "configs" / "sync_request.txt"
+        req.write_text("Why: publish the app run\ndataset: f8b9009c\n", encoding="utf-8")
+        sync.main()
+        self.assertEqual(self.cfg()["adaption_run_id"], "app-run")  # not "newer": the request named the dataset
+        self.assertEqual(req.read_text(encoding="utf-8"), "Why: publish the app run\n")
 
     def test_an_unknown_dataset_stops_with_the_runs_that_exist(self):
         self.client.runs.append(run("app-1"))

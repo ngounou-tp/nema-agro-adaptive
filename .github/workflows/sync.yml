@@ -54,7 +54,7 @@ jobs:
       - name: Save the run in the repo
         run: >-
           bash scripts/save_to_repo.sh "sync(${PROJECT}): AutoScientist run from the Adaption app"
-          configs/project_${PROJECT}.json
+          configs/project_${PROJECT}.json configs/sync_request.txt
       - name: Start Release (copy the new adapter, benchmark, republish)
         if: steps.sync.outputs.release == 'true'
         run: python -m automation.sync release
