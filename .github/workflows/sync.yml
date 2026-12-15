@@ -9,6 +9,15 @@ on:
   schedule:
     - cron: "*/30 * * * *"
   workflow_dispatch:
+    inputs:
+      run_id:
+        description: "AutoScientist run to publish (empty = the newest succeeded run newer than the published one)"
+        required: false
+        default: ""
+      dataset:
+        description: "Or: the dataset it trained on, as an Adaption dataset id or name (the newest succeeded run on it)"
+        required: false
+        default: ""
 
 permissions:
   contents: write
@@ -21,6 +30,8 @@ concurrency:
 env:
   PROJECT: agro
   ADAPTION_API_KEY: ${{ secrets.ADAPTION_API_KEY }}
+  SYNC_RUN_ID: ${{ inputs.run_id }}
+  SYNC_DATASET: ${{ inputs.dataset }}
   GITHUB_TOKEN: ${{ github.token }}
   PYTHONUNBUFFERED: "1"
 
@@ -38,7 +49,9 @@ jobs:
         id: sync
         run: python -m automation.sync
       - name: Save the run in the repo
-        run: bash scripts/save_to_repo.sh "sync(${PROJECT}): AutoScientist run from the Adaption app" configs/project_${PROJECT}.json
+        run: >-
+          bash scripts/save_to_repo.sh "sync(${PROJECT}): AutoScientist run from the Adaption app"
+          configs/project_${PROJECT}.json
       - name: Start Release (copy the new adapter, benchmark, republish)
         if: steps.sync.outputs.release == 'true'
         run: python -m automation.sync release

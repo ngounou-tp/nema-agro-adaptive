@@ -32,10 +32,34 @@ def _time(v) -> datetime:
 
 
 def newest_run(runs, published):
-    """The newest run created after the published one (None when there is none)."""
+    """The run to look at among those created after the published one: the newest that succeeded (a failed attempt
+    after it must not hide it), else the newest of any status, to report on it. None when there is none."""
     after = _time(getattr(published, "created_at", None)) if published is not None else None
     newer = [r for r in runs if r.id != getattr(published, "id", None) and (after is None or _time(r.created_at) > after)]
-    return max(newer, key=lambda r: _time(r.created_at)) if newer else None
+    done = [r for r in newer if r.status == "succeeded"]
+    pool = done or newer
+    return max(pool, key=lambda r: _time(r.created_at)) if pool else None
+
+
+def chosen_run(c, runs, run_id: str, dataset: str):
+    """The run named in the workflow form: by id, or the newest succeeded run trained on `dataset` (id or name)."""
+    from automation.common import fail
+    if run_id:
+        run = next((r for r in runs if r.id == run_id), None) or c.autoscientist.get(run_id)
+        return run
+    names: dict[str, str] = {}
+    for r in runs:
+        if r.status == "succeeded" and r.dataset_id and r.dataset_id not in names:
+            try:
+                names[r.dataset_id] = getattr(c.datasets.get(r.dataset_id), "name", "") or ""
+            except Exception:  # noqa: BLE001 - the id still matches
+                names[r.dataset_id] = ""
+    matches = [r for r in runs if r.status == "succeeded" and dataset in (r.dataset_id, names.get(r.dataset_id))]
+    if not matches:
+        fail(f"No succeeded AutoScientist run trained on the dataset `{dataset}`. Runs that succeeded: "
+             + (", ".join(f"`{r.id}` on `{names.get(r.dataset_id) or r.dataset_id}`" for r in runs
+                          if r.status == "succeeded") or "none"))
+    return max(matches, key=lambda r: _time(r.created_at))
 
 
 def release_busy() -> bool:
@@ -93,7 +117,12 @@ def main():
     published_id = load_state().get("adaption_run_id") or cfg.get("adaption_run_id", "")
     runs = list(c.autoscientist.list(limit=50))
     published = next((r for r in runs if r.id == published_id), None)
-    run = newest_run(runs, published)
+    named = env("SYNC_RUN_ID") or env("SYNC_DATASET")
+    run = chosen_run(c, runs, env("SYNC_RUN_ID"), env("SYNC_DATASET")) if named else newest_run(runs, published)
+    if run is not None and run.id == published_id:
+        gh_summary(f"Run `{run.id}` is the one already published.")
+        gh_output(release="false")
+        return
     if run is None:
         gh_summary(f"No AutoScientist run newer than the published one (`{published_id or '-'}`).")
         gh_output(release="false")
@@ -115,7 +144,7 @@ def main():
         gh_output(release="false")
         return
     ended = _time(getattr(run, "completed_at", None) or run.created_at)
-    if (datetime.now(timezone.utc) - ended).total_seconds() < GRACE_MIN * 60:
+    if not named and (datetime.now(timezone.utc) - ended).total_seconds() < GRACE_MIN * 60:
         gh_summary(f"AutoScientist {line} just finished: waiting {GRACE_MIN} minutes so that a Train workflow that "
                    "launched it can release it itself.")
         gh_output(release="false")

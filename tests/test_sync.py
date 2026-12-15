@@ -29,7 +29,10 @@ class FakeClient:
     def __init__(self, runs):
         self.runs = runs
         self.autoscientist = SimpleNamespace(list=lambda limit: list(self.runs))
-        self.datasets = SimpleNamespace(get=lambda i: SimpleNamespace(name="my app dataset", row_count=5000))
+        names = {"ds-app-38k": ("nema-agro-train-38k", 38000)}
+        self.datasets = SimpleNamespace(get=lambda i: SimpleNamespace(name=names.get(i, ("my app dataset", 5000))[0],
+                                                                      row_count=names.get(i, ("", 5000))[1]))
+        self.autoscientist.get = lambda rid: next(r for r in self.runs if r.id == rid)
 
 
 class SyncTests(unittest.TestCase):
@@ -76,6 +79,35 @@ class SyncTests(unittest.TestCase):
         self.assertIn("started in the Adaption app on the dataset 'my app dataset' (5000 rows)", steps[train.COMPOSITION_STEP][2])
         self.assertIn("trained in the Adaption app", cfg["how_made"])
         self.assertEqual(cfg["synced_runs"]["app-1"], "released")
+
+    def test_a_failed_attempt_after_the_good_run_does_not_hide_it(self):
+        self.client.runs += [run("app-38k", hours_ago=5), run("later-try", status="failed", hours_ago=1)]
+        sync.main()
+        self.assertTrue(self.release())
+        self.assertEqual(self.cfg()["adaption_run_id"], "app-38k")
+
+    def test_the_run_can_be_named_by_its_dataset(self):
+        good = run("app-38k", hours_ago=5)
+        good.dataset_id = "ds-app-38k"
+        self.client.runs += [run("app-small", hours_ago=2), good]
+        with mock.patch.dict(os.environ, {"SYNC_DATASET": "nema-agro-train-38k"}):
+            sync.main()
+        self.assertTrue(self.release())
+        self.assertEqual(self.cfg()["adaption_run_id"], "app-38k")
+        self.assertIn("'nema-agro-train-38k' (38000 rows)", {r[0]: r for r in self.cfg()["training_steps"]}
+                      [train.COMPOSITION_STEP][2])
+
+    def test_the_run_can_be_named_by_id_even_right_after_it_ended(self):
+        self.client.runs += [run("app-1", ended_min_ago=2), run("app-2", hours_ago=0.5)]
+        with mock.patch.dict(os.environ, {"SYNC_RUN_ID": "app-1"}):
+            sync.main()
+        self.assertTrue(self.release())
+        self.assertEqual(self.cfg()["adaption_run_id"], "app-1")
+
+    def test_an_unknown_dataset_stops_with_the_runs_that_exist(self):
+        self.client.runs.append(run("app-1"))
+        with mock.patch.dict(os.environ, {"SYNC_DATASET": "nope"}), self.assertRaises(SystemExit):
+            sync.main()
 
     def test_running_twice_releases_once(self):
         self.client.runs.append(run("app-1"))
