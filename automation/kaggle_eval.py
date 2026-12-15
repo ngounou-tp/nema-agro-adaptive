@@ -190,9 +190,11 @@ print(f'base downloaded in {(time.time() - t) / 60:.0f} min: {MODEL}')
 t = time.time()
 subprocess.run(['git', 'clone', '-q', '--depth', '1', 'https://github.com/ggml-org/llama.cpp', f'{WORK}/llama.cpp'], check=True)
 subprocess.run([sys.executable, '-m', 'pip', 'install', '-q', 'gguf', 'sentencepiece', 'protobuf'], check=True)
+# GGML_CUDA_NO_VMM: Kaggle's CUDA toolkit has no driver library to link (CUDA::cuda_driver), which llama.cpp only
+# needs for its optional virtual-memory pool; the results are the same without it
 subprocess.run(['cmake', '-S', f'{WORK}/llama.cpp', '-B', f'{WORK}/llama.cpp/build', '-DGGML_CUDA=ON',
-                '-DCMAKE_CUDA_ARCHITECTURES=75', '-DLLAMA_CURL=OFF', '-DCMAKE_BUILD_TYPE=Release'],
-               check=True, stdout=subprocess.DEVNULL)
+                '-DGGML_CUDA_NO_VMM=ON', '-DCMAKE_CUDA_ARCHITECTURES=75', '-DLLAMA_CURL=OFF',
+                '-DCMAKE_BUILD_TYPE=Release'], check=True, stdout=subprocess.DEVNULL)
 subprocess.run(['cmake', '--build', f'{WORK}/llama.cpp/build', '--target', 'llama-server', '-j', str(os.cpu_count())],
                check=True, stdout=subprocess.DEVNULL)
 SERVER_BIN = f'{WORK}/llama.cpp/build/bin/llama-server'
