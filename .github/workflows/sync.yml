@@ -1,0 +1,44 @@
+# Sync from Adaption: AutoScientist runs started in the Adaption app are published like the ones the Train workflow
+# launches. Every 30 minutes (and on demand: Actions -> "Sync from Adaption" -> Run workflow) it reads the account's
+# runs; when a run newer than the published one has succeeded, it records it in configs/project_agro.json and starts
+# Release (benchmark on Kaggle, cards, Hugging Face and Kaggle pages, live demo). Details: automation/sync.py.
+# Secret: ADAPTION_API_KEY. Costs no Adaption credits (it only reads).
+name: Sync from Adaption
+
+on:
+  schedule:
+    - cron: "*/30 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: write   # to start Release
+
+concurrency:
+  group: sync-agro
+  cancel-in-progress: false
+
+env:
+  PROJECT: agro
+  ADAPTION_API_KEY: ${{ secrets.ADAPTION_API_KEY }}
+  GITHUB_TOKEN: ${{ github.token }}
+  PYTHONUNBUFFERED: "1"
+
+jobs:
+  sync:
+    name: AutoScientist runs from the Adaption app
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install -q -r requirements.txt adaption
+      - name: Read the runs on the Adaption account
+        id: sync
+        run: python -m automation.sync
+      - name: Save the run in the repo
+        run: bash scripts/save_to_repo.sh "sync(${PROJECT}): AutoScientist run from the Adaption app" configs/project_${PROJECT}.json
+      - name: Start Release (copy the new adapter, benchmark, republish)
+        if: steps.sync.outputs.release == 'true'
+        run: python -m automation.sync release

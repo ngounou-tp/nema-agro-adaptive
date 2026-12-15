@@ -412,7 +412,8 @@ def launch():
                                  data_format="chat", hyperparams=s["hyperparams"], max_iterations=s["max_iterations"],
                                  target_win_rate=s["target_win_rate"], idempotency_key=key, **extra)
     record(p, run_id=run.id, dataset_id=dataset_id, sha256=rep["sha256"], status=run.status, settings=s,
-           composition=rep.get("composition", {}), attempt=attempt)
+           composition=rep.get("composition", {}), attempt=attempt,
+           then_release=env("THEN_RELEASE", "true").lower() != "false")  # automation/sync.py respects it
     gh_output(run_id=run.id)
     gh_summary(f"AutoScientist run `{run.id}` started on `{run.model}` (dataset `{dataset_id}`).")
     return wait(run.id)

@@ -306,6 +306,7 @@ python -m unittest discover -s tests -t .         # 160+ tests
 | Workflow | What it does |
 | --- | --- |
 | **Train** (`stage = plan`, then `launch`; `advisory = generate`) | builds the six tasks, generates the advisory data for Cameroon (once: the same brief never charges twice), checks every row, stops on a failed quality gate, charts the training file (`assets/training-data/`), uploads it to Adaption, runs AutoScientist, waits for the run (continuing past GitHub's 6-hour limit), records the run and the measured composition for the cards, then starts Release. `plan` is free and prices the advisory requests; `launch` uses Adaption credits. A second launch with the same file does not train twice |
+| **Sync from Adaption** (every 30 minutes, or on demand) | picks up AutoScientist runs started in the Adaption app. A succeeded run newer than the published one is recorded in `configs/project_agro.json`, then Release starts; a run still training is checked again at the next tick. It never releases a run twice, and it leaves the runs launched by Train to Train. It only reads from Adaption: no credits |
 | **Release** (`stage = all`) | benchmark on Kaggle, release checks, cards, publish on Hugging Face and Kaggle, offline GGUF build, live demo. `publish`, `demo` and `gguf` re-run one part |
 
 **Benchmark by hand** (GPU):
