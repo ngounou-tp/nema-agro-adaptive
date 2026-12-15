@@ -290,6 +290,8 @@ def plan_table(p: str, rep: dict, s: dict, previous: dict | None) -> str:
         lines.append(f"| Training volume | about {rep['tokens'] / 1e6:.1f} million tokens x {s['hyperparams']['n_epochs']:g} "
                      f"epochs x up to {s['max_iterations']} iterations = up to {volume / 1e6:.0f} million tokens (the run "
                      "that failed on credits: up to 190 million) |")
+    for problem in rep.get("warm_start_problems") or []:
+        lines.append(f"| **Warm start problem** | {problem} |")
     if previous:
         lines.append(f"| Already launched with this file | run `{previous.get('run_id')}` ({previous.get('status')}) |")
     return "\n".join(lines)
@@ -316,6 +318,7 @@ def plan(strict: bool = False):
     rep = file_report(training_file(p))
     rep["composition"] = composition_record(pr)
     rep["tokens"] = pr.get("tokens_estimate")
+    rep["warm_start_problems"] = warm_start_check(s)
     chart_training_file(p)
     prev = cfg.get("adaption_training") if cfg.get("adaption_training", {}).get("sha256") == rep["sha256"] else None
     gh_summary(plan_table(p, rep, s, prev) + "\n\n" + composition_md(pr) + previous_md(pr)
@@ -324,6 +327,16 @@ def plan(strict: bool = False):
                "app shows the cost." + ("" if not pr.get("gate_problems") else
                                        " **The launch would stop now: see the quality checks above.**"))
     return rep, s, prev
+
+
+def warm_start_check(s: dict) -> list[str]:
+    """Read-only check of the warm-start checkpoint, for the plan (the launch prepares it)."""
+    if not s.get("warm_start"):
+        return []
+    from huggingface_hub import HfApi
+    from automation import warm_start
+    ws = s["warm_start"]
+    return warm_start.check(HfApi(token=env("HF_TOKEN") or None), ws["hf_repo"], ws["revision"])
 
 
 def chart_training_file(p: str) -> None:
@@ -388,10 +401,16 @@ def launch():
     key = idempotency_key(rep["sha256"], s) + (f":{attempt}" if attempt else "")
     # no column_mapping: a raw upload is stored under Adaption's own column names (the upload's mapping already said
     # which column is the prompt and which the completion); naming ours again is refused with a 400
+    extra = {}
+    if s.get("warm_start"):  # a branch of the adapter repo holding only the adapter files (automation/warm_start.py)
+        from automation import warm_start
+        ws = s["warm_start"]
+        commit = warm_start.clean_revision(warm_start.hub(), ws["hf_repo"], ws["revision"])
+        extra["warm_start"] = {"hf_repo": ws["hf_repo"], "revision": commit}
+        print(f"warm start from {ws['hf_repo']} at {commit[:8]} (branch {warm_start.branch_name(ws['revision'])})")
     run = c.autoscientist.create(dataset_id=dataset_id, model=s["model"], training_method="instruction",
                                  data_format="chat", hyperparams=s["hyperparams"], max_iterations=s["max_iterations"],
-                                 target_win_rate=s["target_win_rate"], idempotency_key=key,
-                                 **({"warm_start": s["warm_start"]} if s.get("warm_start") else {}))
+                                 target_win_rate=s["target_win_rate"], idempotency_key=key, **extra)
     record(p, run_id=run.id, dataset_id=dataset_id, sha256=rep["sha256"], status=run.status, settings=s,
            composition=rep.get("composition", {}), attempt=attempt)
     gh_output(run_id=run.id)

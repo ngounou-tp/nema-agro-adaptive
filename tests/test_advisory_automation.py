@@ -241,11 +241,18 @@ class AdvisoryTests(unittest.TestCase):
                                                                encoding="utf-8")
 
     def test_the_budget_profile_continues_from_the_released_adapter_on_a_small_file(self):
+        from automation import warm_start
+        from tests.test_warm_start import FakeHub
         self.write_profile()
+        hub = FakeHub()
+        hub.commits["abc12345"] = hub.commits["sha-main-0"]  # the pinned revision of the profile
         advisory.generate()
-        self.assertEqual(train.launch(), "run-2")
+        with mock.patch.object(warm_start, "hub", lambda: hub),                 mock.patch.object(train, "warm_start_check", lambda s: []):
+            self.assertEqual(train.launch(), "run-2")
         sent = self.fake.created[-1]
-        self.assertEqual(sent["warm_start"], {"hf_repo": "me/lora", "revision": "abc12345"})  # the two fields the API takes
+        # the two fields the API takes; the revision is the clean branch holding only the adapter files
+        self.assertEqual(sent["warm_start"], {"hf_repo": "me/lora",
+                                              "revision": hub.branches["warm-start-abc12345"][0]})
         self.assertEqual((sent["hyperparams"]["n_epochs"], sent["hyperparams"]["learning_rate"], sent["max_iterations"]),
                          (1.0, 5e-5, 1))
         rows = [json.loads(l) for l in open(train.training_file("agro"), encoding="utf-8")]

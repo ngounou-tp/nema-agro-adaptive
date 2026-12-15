@@ -74,6 +74,7 @@ concurrency:
 env:
   PROJECT: agro
   ADAPTION_API_KEY: ${{ secrets.ADAPTION_API_KEY }}
+  HF_TOKEN: ${{ secrets.HF_TOKEN }}   # warm start: a branch of the adapter repo holding only the adapter files
   TRAIN_STAGE: ${{ inputs.stage }}
   ADVISORY: ${{ inputs.advisory }}
   ADVISORY_ROWS: ${{ inputs.advisory_rows }}
