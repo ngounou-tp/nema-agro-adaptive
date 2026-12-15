@@ -6,9 +6,10 @@ answers for the NEMA agricultural marketplace, and gives short farm advice for C
 **Current release: Llama-4-Scout NEMA-Agro LoRA.** Built with Llama. A LoRA adapter for
 `meta-llama/Llama-4-Scout-17B-16E-Instruct`, trained by Adaption AutoScientist (run `a9a15ca5`, started in the Adaption
 app) on `nema-agro-train-3378a55d (augmented)`, 38,160 rows. That dataset was built from this repo's checked training
-file: the six structured tasks with exact labels, plus advice for Cameroon. The base model is too big for the free
-Kaggle T4, so the Release workflow runs CamAgriBench through Adaption's inference API; its results replace this
-paragraph's numbers once published.
+file: the six structured tasks with exact labels, plus advice for Cameroon. **It is not benchmarked yet.** The
+109B-parameter base does not fit the free Kaggle T4 that runs CamAgriBench. Adaption's inference API serves neither
+this base nor the trained model, so the base-versus-adapted comparison that the release check requires cannot run
+there either. AutoScientist's own win rate is reported instead.
 
 The previous release, a LoRA adapter on `Qwen/Qwen3-4B-Base` (run 2), scored **97.4%** on the held-out benchmark,
 against **62.1%** for the base model and 61.0% for the base model given three solved examples. The *Results* section
@@ -78,8 +79,9 @@ learns to use them rather than memorise them, so NEMA can update prices and labe
 
 Benchmark **CamAgriBench v1**: 948 test rows, split off and frozen before any data was uploaded to Adaption. Every
 model received the same prompts with greedy decoding. Numbers below are those of the previous release (Qwen3-4B,
-run 2): 15 examples per task and split, 135 answers per model, 84 minutes on 2 × T4. The Llama-4-Scout release is
-measured on the same sample through Adaption's inference API (`automation/hosted_eval.py`).
+run 2): 15 examples per task and split, 135 answers per model, 84 minutes on 2 × T4. The Llama-4-Scout release is not
+benchmarked. When Adaption serves both its base and the trained model, the Release workflow measures it on the same
+sample through Adaption's inference API (`automation/hosted_eval.py`).
 
 | Task | Metric | Base | Base + 3 examples | **NEMA-Agro** | Gain |
 | --- | --- | --- | --- | --- | --- |

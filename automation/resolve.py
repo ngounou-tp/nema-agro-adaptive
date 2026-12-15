@@ -205,6 +205,28 @@ def base_params(api, base: str) -> float | None:
     return float(m.group(1)) * 1e9 * (int(m.group(2)) if m.group(2) else 1)
 
 
+def hosted_gap(client, cfg: dict, base: str) -> str:
+    """'' when Adaption's inference API serves both the base and the trained model (configs -> hosted_model,
+    hosted_base_model), else what is missing."""
+    if not cfg.get("hosted_model"):
+        return "no `hosted_model` in the config (the trained model's id on Adaption)"
+    if client is None:
+        return "no ADAPTION_API_KEY"
+    try:
+        ids = set()
+        for kind in ("hosted", None):
+            listing = client.models.list(type=kind) if kind else client.models.list()
+            ids |= {m.id for m in (getattr(listing, "data", None) or list(listing))}
+    except Exception as e:  # noqa: BLE001
+        return f"Adaption's model list could not be read ({e})"
+    name = base.split("/")[-1].lower()
+    base_ok = cfg.get("hosted_base_model") in ids or any(name in i.lower() and not i.lower().startswith("adaption_")
+                                                         for i in ids)
+    missing = ([] if base_ok else [f"the base `{base}`"]) + ([] if cfg["hosted_model"] in ids else
+                                                              [f"the trained model `{cfg['hosted_model']}`"])
+    return ("Adaption's inference API does not serve " + " nor ".join(missing)) if missing else ""
+
+
 def fix_adapter_base(api, repo: str, adapter_cfg: dict, base: str) -> None:
     """An adapter copied from Adaption can name Adaption's training copy as its base, which is not on the Hub: PEFT
     could not load it. Its adapter_config.json is given the official base instead."""
@@ -288,9 +310,14 @@ def main():
                               adapter_cfg.get("base_model_name_or_path")])
     fix_adapter_base(api, adapter, adapter_cfg, base)
     params = base_params(api, base)
-    # too big for the free T4: measured through Adaption's inference API when it serves the model, else not at all
-    benchmark = ("kaggle" if params is None or params <= MAX_BENCHMARK_PARAMS
-                 else "adaption" if cfg.get("hosted_model") else "none")
+    # too big for the free T4: measured through Adaption's inference API when it serves both the base and the trained
+    # model (the release check compares them), else published as not benchmarked
+    benchmark, why_none = "kaggle", ""
+    if params is not None and params > MAX_BENCHMARK_PARAMS:
+        why_none = hosted_gap(client, cfg, base)
+        benchmark = "none" if why_none else "adaption"
+        if why_none:
+            print(f"::warning::not benchmarked: {why_none}")
 
     # the run's own figure first: a value saved in the config may belong to an earlier run
     winrate = env("WINRATE")
@@ -354,7 +381,8 @@ def main():
                                    f"{params / 1e9:.0f}B parameters does not fit the free Kaggle T4; no GGUF or Space"
                                    if benchmark == "adaption" else
                                    f"**none**: a base of about {params / 1e9:.0f}B parameters does not fit the free "
-                                   "Kaggle T4, the GGUF build or the Space; the cards say the model is not benchmarked")
+                                   f"Kaggle T4, the GGUF build or the Space, and {why_none}; the cards say the model is "
+                                   "not benchmarked")
                + " |")
     for prob in lic_problems:
         print("::warning::" + prob)

@@ -53,6 +53,30 @@ class ResolveTests(unittest.TestCase):
         self.assertEqual(len(hub.uploads), 1)  # already right, or another model entirely: left alone
 
 
+class HostedGapTests(unittest.TestCase):
+    """The API benchmark is chosen only when Adaption serves both models (the release check compares them)."""
+
+    def client(self, hosted, others=()):
+        def listing(type=None):
+            ids = list(hosted) if type == "hosted" else list(hosted) + list(others)
+            return SimpleNamespace(data=[SimpleNamespace(id=i) for i in ids])
+        return SimpleNamespace(models=SimpleNamespace(list=listing))
+
+    def test_the_list_seen_on_15_december_means_not_benchmarked(self):
+        seen = ["gemma-4-26b-a4b-it", "gemma-4-31b-it", "glm-5.3-flash", "glm-5.2", "qwen3.5-397b", "qwen3.8-27b",
+                "nemotron-SEA-LION-v4.8-120b-a12b", "qwen-SEA-LION-v5-397b-a17b-plus", "deepseek-v4.1-flash-1017"]
+        why = resolve.hosted_gap(self.client(seen), {"hosted_model": "adaption_scout_run"}, SCOUT)
+        self.assertIn("the base `meta-llama/Llama-4-Scout-17B-16E-Instruct`", why)
+        self.assertIn("the trained model `adaption_scout_run`", why)
+
+    def test_both_served_means_benchmarked(self):
+        c = self.client(["llama-4-scout-17b-16e-instruct"], others=["adaption_scout_run"])
+        self.assertEqual(resolve.hosted_gap(c, {"hosted_model": "adaption_scout_run"}, SCOUT), "")
+
+    def test_no_hosted_model_in_the_config(self):
+        self.assertIn("no `hosted_model`", resolve.hosted_gap(self.client([]), {}, SCOUT))
+
+
 class LicenceTests(unittest.TestCase):
     def test_a_licence_kaggle_does_not_name_is_never_published_as_apache(self):
         self.assertEqual(publish_all.kaggle_model_licence({"license": "apache-2.0"}), "Apache 2.0")
