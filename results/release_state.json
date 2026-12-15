@@ -11,6 +11,6 @@
   "adaption_dataset_id": "f8b9009c-4a70-486c-a6ff-89e89e7738ca",
   "winrate": "90%",
   "licence_problems": [],
-  "benchmark": "adaption",
+  "benchmark": "none",
   "base_params": 108641793536.0
 }
