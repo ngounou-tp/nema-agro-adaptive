@@ -46,6 +46,10 @@ on:
         description: "AutoScientist iterations (each one is a training run; more = more credits)"
         required: false
         default: "3"
+      epochs:
+        description: "Epochs per training run (cost grows with rows x epochs x iterations; run 2 used 3)"
+        required: false
+        default: "3"
       then_release:
         description: "When training succeeds, start the Release workflow (benchmark + republish)"
         type: boolean
@@ -78,6 +82,7 @@ env:
   TRAIN_MODEL: ${{ inputs.model }}
   LEARNING_RATE: ${{ inputs.learning_rate }}
   MAX_ITERATIONS: ${{ inputs.max_iterations }}
+  EPOCHS: ${{ inputs.epochs }}
   THEN_RELEASE: ${{ inputs.then_release }}
   FORCE_RETRAIN: ${{ inputs.force_retrain }}
   RUN_ID: ${{ inputs.run_id }}

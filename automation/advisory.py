@@ -183,7 +183,7 @@ def wait():
         if time.time() > deadline:
             from automation.train import dispatch
             inputs = {k: env(v) for k, v in {"stage": "TRAIN_STAGE", "then_release": "THEN_RELEASE",
-                                             "learning_rate": "LEARNING_RATE", "max_iterations": "MAX_ITERATIONS",
+                                             "learning_rate": "LEARNING_RATE", "max_iterations": "MAX_ITERATIONS", "epochs": "EPOCHS",
                                              "model": "TRAIN_MODEL", "previous_dataset_id": "PREVIOUS_DATASET_ID",
                                              "min_previous_rows": "MIN_PREVIOUS_ROWS",
                                              "advisory_rows": "ADVISORY_ROWS"}.items() if env(v)}

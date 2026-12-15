@@ -65,7 +65,8 @@ class FakeAdaption:
                 ds = lambda i, name, n: SimpleNamespace(dataset_id=i, name=name, row_count=n, status="succeeded",  # noqa: E731
                                                         created_at="2026-11-20")
                 return [ds("small", "cameroon_agro_marketplace_ner", 3), ds("aug", "augmented", len(outer.augmented)),
-                        ds("mine", "nema-agro-train-abcd1234", 10 ** 6)]
+                        ds("mine", "nema-agro-train-abcd1234", 10 ** 6)] + [
+                    ds("ds-1", kw["name"], 10) for _, kw in outer.uploaded]  # files uploaded so far, as the API lists them
 
             class with_streaming_response:  # noqa: N801 - mirrors the SDK attribute
                 @staticmethod
@@ -182,6 +183,22 @@ class TrainTests(unittest.TestCase):
         with mock.patch.dict(os.environ, {"FORCE_RETRAIN": "true"}):
             train.launch()
         self.assertEqual(len(self.fake.created), 2)
+
+    def test_a_rerun_after_a_failed_run_trains_again_under_a_new_key(self):
+        self.fake._statuses = ["failed"]
+        with self.assertRaises(SystemExit):
+            train.launch()
+        self.fake._statuses = ["running", "succeeded"]
+        self.assertEqual(train.launch(), "run-2")
+        first, second = (kw["idempotency_key"] for kw in self.fake.created)
+        self.assertNotEqual(first, second)
+        self.assertEqual(second, f"{first}:1")
+        self.assertEqual(len(self.fake.uploaded), 1)  # the same training file is not uploaded twice
+
+    def test_epochs_come_from_the_workflow_form(self):
+        with mock.patch.dict(os.environ, {"EPOCHS": "1", "MAX_ITERATIONS": "1"}):
+            s = train.settings({})
+        self.assertEqual((s["hyperparams"]["n_epochs"], s["max_iterations"]), (1.0, 1))
 
     def test_same_settings_give_the_same_idempotency_key(self):
         s = train.settings({})

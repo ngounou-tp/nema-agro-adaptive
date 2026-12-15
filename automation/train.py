@@ -346,14 +346,17 @@ def launch():
         print("AutoScientist would have chosen:", rec)
     except Exception as e:  # information only
         print("could not read the recommended hyperparameters:", e)
+    # a new attempt after a failed or cancelled run (or a forced retrain) needs a new key: the same key would hand back
+    # the run that already ended instead of training again
+    attempt = int(prev.get("attempt", 0)) + 1 if prev else 0
+    key = idempotency_key(rep["sha256"], s) + (f":{attempt}" if attempt else "")
     # no column_mapping: a raw upload is stored under Adaption's own column names (the upload's mapping already said
     # which column is the prompt and which the completion); naming ours again is refused with a 400
     run = c.autoscientist.create(dataset_id=dataset_id, model=s["model"], training_method="instruction",
                                  data_format="chat", hyperparams=s["hyperparams"], max_iterations=s["max_iterations"],
-                                 target_win_rate=s["target_win_rate"],
-                                 idempotency_key=idempotency_key(rep["sha256"], s))
+                                 target_win_rate=s["target_win_rate"], idempotency_key=key)
     record(p, run_id=run.id, dataset_id=dataset_id, sha256=rep["sha256"], status=run.status, settings=s,
-           composition=rep.get("composition", {}))
+           composition=rep.get("composition", {}), attempt=attempt)
     gh_output(run_id=run.id)
     gh_summary(f"AutoScientist run `{run.id}` started on `{run.model}` (dataset `{dataset_id}`).")
     return wait(run.id)
@@ -387,8 +390,15 @@ def wait(run_id: str = ""):
         time.sleep(120)
     record(p, run_id=run_id, status=run.status)
     if run.status != "succeeded":
-        fail(f"AutoScientist run `{run_id}` ended `{run.status}`: {run.error or 'no error message'}. "
-             "Open it in the Adaption app for details; the previous model stays published.")
+        s = load_cfg(p).get("adaption_training", {}).get("settings", {})
+        hp = s.get("hyperparams", {})
+        fail(f"AutoScientist run `{run_id}` ended `{run.status}` after {run.iterations_completed:g} of "
+             f"{run.max_iterations:g} iterations: {run.error or 'no error message'}. The previous model stays published."
+             "\n\nOpen the run in the Adaption app for the reason. If the account ran out of credits, add credits or "
+             f"train cheaper: the cost grows with rows x epochs x iterations (this run: "
+             f"{hp.get('n_epochs', '?')} epochs, up to {s.get('max_iterations', '?')} iterations); lower **epochs** and "
+             "**max_iterations** in the workflow form. Run again with advisory = **reuse**: the advisory data and the "
+             "uploaded training file are reused, and the new attempt gets a new key.")
     return finish(p, run_id, run)
 
 
