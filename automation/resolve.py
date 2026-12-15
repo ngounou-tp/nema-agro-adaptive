@@ -324,8 +324,11 @@ def main():
     if not winrate and run is not None and run.best_win_rate is not None:
         w = run.best_win_rate * 100 if run.best_win_rate <= 1 else run.best_win_rate
         winrate = f"{w:.0f}%"
-    if not winrate and not is_placeholder(cfg.get("autoscientist_winrate")):
+    # the config's figure only when no run was read: it may be an earlier run's (another model's) win rate
+    if not winrate and run is None and not is_placeholder(cfg.get("autoscientist_winrate")):
         winrate = cfg["autoscientist_winrate"]
+    if not winrate and run is not None:
+        cfg["autoscientist_winrate"] = "REPLACE: the win rate of run " + run.id  # the cards ask for it, never reuse
 
     hf_lic, kaggle_lic, lic_problems = dataset_licence(cfg.get("sources", []))
     kernel_slug = f"{names['slug']}-eval"
