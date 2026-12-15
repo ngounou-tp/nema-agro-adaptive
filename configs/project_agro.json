@@ -62,7 +62,7 @@
     [
       "AutoScientist",
       "AutoScientist",
-      "Run 1 (Qwen3-4B, lr 1e-5, 2,147 rows): win rate 83%. Run 2 c993b138 (Qwen/Qwen3-4B-Base, lr 1e-4, 3 epochs, 34,134 rows): win rate 90%, released on 10 December with a 97.4% CamAgriBench score. Run a9a15ca5 (meta-llama/Llama-4-Scout-17B-16E-Instruct, started in the Adaption app: LoRA r 64, alpha 128, 2 epochs, learning rate 2e-4, cosine; on 'nema-agro-train-3378a55d (augmented)', 38,160 rows): this release"
+      "Run a9a15ca5, started in the Adaption app: meta-llama/Llama-4-Scout-17B-16E-Instruct, LoRA r 64, alpha 128, dropout 0.05, 2 epochs, learning rate 2e-4 (cosine), on 'nema-agro-train-3378a55d (augmented)', 38,160 rows"
     ],
     [
       "Training file",

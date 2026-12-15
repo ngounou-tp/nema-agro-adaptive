@@ -77,6 +77,35 @@ class HostedGapTests(unittest.TestCase):
         self.assertIn("no `hosted_model`", resolve.hosted_gap(self.client([]), {}, SCOUT))
 
 
+class NothingFromThePreviousReleaseTests(unittest.TestCase):
+    def test_old_benchmark_files_are_removed_and_the_old_demo_paused(self):
+        calls = []
+
+        class FakeHf:
+            def __init__(self, token=None):
+                pass
+
+            def create_repo(self, *a, **kw):
+                pass
+
+            def update_repo_settings(self, *a, **kw):
+                pass
+
+            def upload_folder(self, **kw):
+                calls.append(("upload", kw.get("repo_type", "model"), kw.get("delete_patterns")))
+
+            def pause_space(self, space):
+                calls.append(("pause", space))
+
+        cfg = {"hf_dataset_repo": "me/data", "hf_model_repo": "me/lora", "hf_user": "me"}
+        with mock.patch("huggingface_hub.HfApi", FakeHf), mock.patch.dict(os.environ, {"GITHUB_STEP_SUMMARY": ""}):
+            publish_all.publish_hf("agro", cfg, Path("."), "t")
+            publish_all.pause_space("agro", cfg, "t")
+        self.assertIn(("upload", "model", ["agro_*"]), calls)       # agro_results.md etc. of an older model go
+        self.assertIn(("upload", "dataset", ["analysis/*"]), calls)  # charts of an older file go
+        self.assertIn(("pause", "me/nema-agro-demo"), calls)
+
+
 class LicenceTests(unittest.TestCase):
     def test_a_licence_kaggle_does_not_name_is_never_published_as_apache(self):
         self.assertEqual(publish_all.kaggle_model_licence({"license": "apache-2.0"}), "Apache 2.0")

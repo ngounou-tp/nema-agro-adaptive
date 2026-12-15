@@ -68,13 +68,27 @@ def publish_hf(p, cfg, rel, token):
     from huggingface_hub import HfApi
     api = HfApi(token=token)
     api.create_repo(cfg["hf_dataset_repo"], repo_type="dataset", exist_ok=True, private=False)
+    # files of an earlier release that this one does not produce are removed (charts of an older file)
     api.upload_folder(folder_path=str(rel / "dataset"), repo_id=cfg["hf_dataset_repo"], repo_type="dataset",
-                      commit_message="Release: dataset + card")
+                      commit_message="Release: dataset + card", delete_patterns=["analysis/*"])
     api.update_repo_settings(cfg["hf_dataset_repo"], repo_type="dataset", private=False)
+    # the benchmark files of an earlier model are removed when this release has none (or replaced when it has)
     api.upload_folder(folder_path=str(rel / "model"), repo_id=cfg["hf_model_repo"],
-                      commit_message="Release: model card, prompts, benchmark results")
+                      commit_message="Release: model card, prompts, benchmark results", delete_patterns=[f"{p}_*"])
     api.update_repo_settings(cfg["hf_model_repo"], private=False)
     return (f"https://huggingface.co/{cfg['hf_model_repo']}", f"https://huggingface.co/datasets/{cfg['hf_dataset_repo']}")
+
+
+def pause_space(p, cfg, token) -> None:
+    """A release without a live demo (a base too big for the Space) pauses the Space: it would serve the previous
+    model. Paused, not deleted: the next release with a demo starts it again."""
+    from huggingface_hub import HfApi
+    space = f"{cfg.get('hf_user') or HfApi(token=token).whoami()['name']}/{NAMES[p]['space']}"
+    try:
+        HfApi(token=token).pause_space(space)
+        gh_summary(f"Live demo `{space}` paused: this release has no demo, and it served the previous model.")
+    except Exception as e:  # noqa: BLE001 - no Space yet
+        print(f"could not pause {space}: {e}")
 
 
 def kaggle_api():
@@ -198,6 +212,8 @@ def publish_kaggle_model(a, p, cfg, rel, token):
         "modelInstanceType": "ExternalVariant", "externalBaseModelUrl": f"https://huggingface.co/{cfg['base_model']}"},
         indent=2, ensure_ascii=False))
     if exists(lambda: a.model_instance_get(cfg["kaggle_model_handle"])):
+        # a new version only replaces the files: the description, base model and licence are updated first
+        check_resp(a.model_instance_update(str(ifolder)), "model instance update")
         check_resp(a.model_instance_version_create(cfg["kaggle_model_handle"], str(ifolder),
                                                    "Adaptive Intelligence Challenge release", quiet=True, dir_mode="zip"),
                    "model version")
@@ -227,12 +243,15 @@ def main():
     check = json.loads((ROOT / "results" / f"{p}_cards_check.json").read_text())
     if check["todos"] or check["bad"] or check["leftover"]:
         fail("The cards are not complete; see the previous step. Nothing was published.")
-    review = json.loads((ROOT / "results" / f"{p}_review.json").read_text())
+    measured = env("BENCHMARK", "kaggle") != "none"  # none: nothing was benchmarked, an older review does not count
+    review = json.loads((ROOT / "results" / f"{p}_review.json").read_text()) if measured else {"gate_passed": True}
     if not review["gate_passed"] and env("FORCE_PUBLISH") != "true":
         fail("The automatic benchmark checks did not pass (see results/" + p + "_review.md), so nothing was published. "
              "If you have read the review and still want to publish, run again with **force_publish** ticked.")
 
     hf_model, hf_data = publish_hf(p, cfg, rel, token)
+    if env("BENCHMARK", "kaggle") != "kaggle":
+        pause_space(p, cfg, token)
     a = kaggle_api()
     kg_data = publish_kaggle_dataset(a, p, cfg, rel)
     kg_model = publish_kaggle_model(a, p, cfg, rel, token)

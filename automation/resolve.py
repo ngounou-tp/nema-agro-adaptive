@@ -344,7 +344,8 @@ def main():
     })
     if winrate:
         cfg["autoscientist_winrate"] = winrate
-    cfg["hf_gguf_repo"] = published_gguf(api, f"{hf_user}/{names['gguf']}")
+    # the offline build is only linked when this release builds one (a base that fits the free hardware)
+    cfg["hf_gguf_repo"] = published_gguf(api, f"{hf_user}/{names['gguf']}") if benchmark == "kaggle" else ""
 
     # AutoScientist row of the training table: facts from the API when you have not written it yourself
     if run is not None:
