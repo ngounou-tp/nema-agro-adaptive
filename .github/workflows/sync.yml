@@ -8,6 +8,9 @@ name: Sync from Adaption
 on:
   schedule:
     - cron: "*/30 * * * *"
+  push:   # run now: push a change to this file or to configs/sync_request.txt (a note of why, for example)
+    branches: [main]
+    paths: [".github/workflows/sync.yml", "configs/sync_request.txt"]
   workflow_dispatch:
     inputs:
       run_id:

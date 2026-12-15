@@ -1,0 +1,4 @@
+Pushing a change to this file runs the "Sync from Adaption" workflow at once (it also runs every 30 minutes).
+Write one line below saying why, then commit and push.
+
+2026-12-15: publish the AutoScientist run trained in the Adaption app on the 38k-row training file.
