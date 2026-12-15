@@ -113,7 +113,9 @@ class MainTests(unittest.TestCase):
         self.assertEqual(rep["gate_problems"], [])
         self.assertTrue(Path(out).with_name("train_upload_report.json").exists())
         rows = [json.loads(l) for l in open(out, encoding="utf-8")]
-        self.assertEqual({r.get("source") for r in rows}, {None, "advisory_generated"})
+        # the same four columns on every row: Adaption refused the file when some rows had an extra column
+        self.assertEqual({tuple(sorted(r)) for r in rows}, {("completion", "lang", "prompt", "task")})
+        self.assertEqual(rep["by_source"], {"generated with exact labels": 6, "advisory_generated": 5})
 
     def test_too_many_rejected_rows_stop_the_launch(self):
         gen = [advisory("fr", 1)] + [{"enhanced_prompt": "What is cobalt perchlorate?", "enhanced_completion": "A salt."}] * 3

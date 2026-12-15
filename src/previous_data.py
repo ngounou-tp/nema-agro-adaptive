@@ -42,6 +42,7 @@ LANG_HINTS = {"pcm": re.compile(r"\b(dey|wey|wetin|pikin|abeg|una|na|di|sabi|wah
               "fr": re.compile(r"\b(je|j|vous|le|la|les|des|pour|combien|avec|mon|ma|mes|est|sont|du|une|et|comment|"
                                r"quoi|faire|bonjour|svp|merci|peux|dois|quand)\b", re.I)}
 ADVISORY = "advisory"
+UPLOAD_COLUMNS = ("prompt", "completion", "task", "lang")  # the columns of the training file, on every row
 POOLED_SOURCES = {"previous_augmented"}  # rows retrieved from a general pool: they must be about Cameroon's region
 
 # defaults of configs/advisory_<p>.json -> "quality" (every value can be changed there)
@@ -265,7 +266,9 @@ def main(project: str, previous: list[str], out: str, advisory: list[str] | None
     kept_adv, dropped_adv = clean(raw_adv, test, keys, towns, q["max_completion_chars"])
     merged, repeats = merge(current, kept_prev + kept_adv)
     merged, capped = cap_advisory(merged, q["max_advisory_share"])
-    write_jsonl(merged, out)
+    # every row with the same four columns, as run 2's upload: Adaption's ingestion refuses a file whose rows differ
+    # (the source of each row is counted in the report below, not written in the file)
+    write_jsonl([{k: r.get(k) or "" for k in UPLOAD_COLUMNS} for r in merged], out)
     adv_rows = [r for r in merged if r["task"] == ADVISORY]
     gen_dropped = sum(v for k, v in dropped_adv.items() if k != "repaired (kept)")
     report = {

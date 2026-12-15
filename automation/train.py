@@ -336,7 +336,11 @@ def launch():
                                             column_mapping={"prompt": "prompt", "completion": "completion"}).dataset_id
     status = c.datasets.wait_for_completion(dataset_id, timeout=1800)
     if getattr(status, "status", "") != "succeeded":
-        fail(f"Adaption could not ingest the training file (dataset `{dataset_id}`, status `{getattr(status, 'status', '?')}`).")
+        err = getattr(status, "error_data", None)
+        why = f": {err.message} (code {err.code or '-'})" if err is not None and err.message else ""
+        fail(f"Adaption could not ingest the training file (dataset `{dataset_id}`, status "
+             f"`{getattr(status, 'status', '?')}`){why}. Nothing was trained; the advisory data is kept, so a rerun with "
+             "advisory = **reuse** does not pay for it again.")
     try:
         rec = c.autoscientist.recommend_hyperparams(dataset_id=dataset_id, model=s["model"])
         print("AutoScientist would have chosen:", rec)
