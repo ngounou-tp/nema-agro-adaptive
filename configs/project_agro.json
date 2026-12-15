@@ -78,10 +78,10 @@
     ]
   ],
   "adaption_training": {
-    "run_id": "c993b138-e301-4b08-8918-6855b19d03e5",
-    "dataset_id": "2cad509f-a2b0-4f26-8da1-6cad7efd5305",
-    "sha256": "f8167133a9675a04b13ba59c6f5f7ec021d1bf9d77036bf55d0a87b37fa48f5b",
-    "status": "succeeded",
+    "run_id": "482f7ca4-d233-464e-8e6e-5bf51089e3e8",
+    "dataset_id": "dff610c5-1793-45af-84a7-97e06c8f4686",
+    "sha256": "993a2e062cf1af0ca4d79f4ad745ce0f4bcf13bd8f6c6a7f86464577739d2fea",
+    "status": "failed",
     "settings": {
       "model": "Qwen/Qwen3-4B-Base",
       "hyperparams": {
@@ -93,6 +93,33 @@
       },
       "max_iterations": 3,
       "target_win_rate": 0.95
+    },
+    "composition": {
+      "rows": 35935,
+      "by_task": {
+        "agro_listing_extract": 7043,
+        "agro_unit_price": 5575,
+        "agro_coop_ledger": 5570,
+        "agro_trace_record": 5229,
+        "agro_symptom_triage": 4128,
+        "agro_input_safety": 5314,
+        "advisory": 3076
+      },
+      "by_source": {
+        "generated with exact labels": 32859,
+        "previous_augmented": 111,
+        "advisory_generated": 2965
+      },
+      "advisory_rows": 3076,
+      "advisory_languages": {
+        "en": 0.271,
+        "fr": 0.395,
+        "pcm": 0.334
+      },
+      "advisory_generated": 3000,
+      "advisory_generated_kept": 2965,
+      "earlier_augmented": 31023,
+      "earlier_augmented_kept": 2105
     }
   },
   "adaption_run_id": "c993b138-e301-4b08-8918-6855b19d03e5",
