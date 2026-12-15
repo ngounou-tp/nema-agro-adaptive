@@ -151,7 +151,10 @@ def prepare(p: str, c, strict: bool = False) -> dict:
     quality = load_quality(p)
     if env("ADVISORY", "none") == "none":  # no advisory data asked for: its gates do not apply (the size floor does)
         quality = {**quality, "min_advisory_rows": 0, "language_targets": {}}
-    report = merge_previous(p, paths, str(training_file(p)), advisory, quality)
+    prof = train_profile(p)
+    if prof.get("min_total_rows") is not None:  # a rehearsal run trains on a sample on purpose
+        quality = {**quality, "min_total_rows": prof["min_total_rows"]}
+    report = merge_previous(p, paths, str(training_file(p)), advisory, quality, prof.get("rehearsal_per_task"))
     report.update(datasets_md=datasets_table(datasets, chosen), columns=columns)
     allow_smaller = env("ALLOW_SMALLER", "false") == "true"
     if report["coverage_problems"] and not allow_smaller:
@@ -207,13 +210,34 @@ def file_report(path) -> dict:
             "tasks": dict(sorted(tasks.items())), "sha256": hashlib.sha256(data).hexdigest()}
 
 
-def settings(cfg: dict) -> dict:
-    """What the launch sends. Every value can be changed from the workflow form."""
+def train_profile(p: str) -> dict:
+    """The training profile of configs/train_<p>.json ("budget" or "full"; TRAIN_PROFILE overrides), {} without it."""
+    path = ROOT / "configs" / f"train_{p}.json"
+    if not path.exists():
+        return {}
+    data = json.loads(path.read_text(encoding="utf-8"))
+    name = env("TRAIN_PROFILE") or data.get("profile", "")
+    if name not in data.get("profiles", {}):
+        fail(f"Training profile `{name}` is not in `configs/train_{p}.json` (profiles: "
+             + ", ".join(f"`{k}`" for k in data.get("profiles", {})) + ").")
+    return {"name": name, **data["profiles"][name]}
+
+
+def settings(cfg: dict, prof: dict | None = None) -> dict:
+    """What the launch sends: the training profile (configs/train_<p>.json), and any value typed in the workflow
+    form wins over it."""
+    prof = prof or {}
     model = env("TRAIN_MODEL") or ("" if is_placeholder(cfg.get("base_model")) else cfg.get("base_model", "")) or DEFAULT_MODEL
-    hp = {"learning_rate": float(env("LEARNING_RATE", "1e-4")), "n_epochs": float(env("EPOCHS", "3")),
+    hp = {"learning_rate": float(env("LEARNING_RATE") or prof.get("learning_rate") or 1e-4),
+          "n_epochs": float(env("EPOCHS") or prof.get("n_epochs") or 3),
           "train_on_inputs": False, "lr_scheduler_type": "cosine", "warmup_ratio": 0.05}
-    return {"model": model, "hyperparams": hp, "max_iterations": int(env("MAX_ITERATIONS", "3")),
-            "target_win_rate": float(env("TARGET_WIN_RATE", "0.95"))}
+    s = {"model": model, "hyperparams": hp, "max_iterations": int(env("MAX_ITERATIONS") or prof.get("max_iterations") or 3),
+         "target_win_rate": float(env("TARGET_WIN_RATE", "0.95"))}
+    if prof.get("warm_start"):  # the API takes hf_repo and revision; the adapter's own LoRA shape is kept, so no lora_r
+        s["warm_start"] = {k: prof["warm_start"][k] for k in ("hf_repo", "revision") if prof["warm_start"].get(k)}
+    if prof.get("name"):
+        s["profile"] = prof["name"]
+    return s
 
 
 def idempotency_key(sha: str, s: dict) -> str:
@@ -256,6 +280,16 @@ def plan_table(p: str, rep: dict, s: dict, previous: dict | None) -> str:
              "| Rows per task | " + ", ".join(f"{t.replace('agro_', '')} {n}" for t, n in rep["tasks"].items()) + " |",
              f"| Base model | `{s['model']}` |", f"| Hyperparameters | {hp} |",
              f"| Iterations | up to {s['max_iterations']}, stop early at a {s['target_win_rate']:.0%} win rate |"]
+    if s.get("profile"):
+        ws = s.get("warm_start")
+        lines.append(f"| Profile | `{s['profile']}` (configs/train_{p}.json)"
+                     + (f"; continues from `{ws['hf_repo']}` at `{ws['revision'][:8]}`" if ws else "; from the base model")
+                     + " |")
+    if rep.get("tokens"):
+        volume = rep["tokens"] * s["hyperparams"]["n_epochs"] * s["max_iterations"]
+        lines.append(f"| Training volume | about {rep['tokens'] / 1e6:.1f} million tokens x {s['hyperparams']['n_epochs']:g} "
+                     f"epochs x up to {s['max_iterations']} iterations = up to {volume / 1e6:.0f} million tokens (the run "
+                     "that failed on credits: up to 190 million) |")
     if previous:
         lines.append(f"| Already launched with this file | run `{previous.get('run_id')}` ({previous.get('status')}) |")
     return "\n".join(lines)
@@ -273,7 +307,7 @@ def record(p: str, **kv) -> dict:
 def plan(strict: bool = False):
     p = project()
     cfg = load_cfg(p)
-    s = settings(cfg)
+    s = settings(cfg, train_profile(p))
     file_report(seed_file(p))  # clear message if the build step did not run
     c = client()
     m = check_model(c, s["model"])
@@ -281,6 +315,7 @@ def plan(strict: bool = False):
     pr = prepare(p, c, strict)
     rep = file_report(training_file(p))
     rep["composition"] = composition_record(pr)
+    rep["tokens"] = pr.get("tokens_estimate")
     chart_training_file(p)
     prev = cfg.get("adaption_training") if cfg.get("adaption_training", {}).get("sha256") == rep["sha256"] else None
     gh_summary(plan_table(p, rep, s, prev) + "\n\n" + composition_md(pr) + previous_md(pr)
@@ -311,7 +346,8 @@ def composition_record(pr: dict) -> dict:
     return {"rows": pr["final_rows"], "by_task": pr["by_task"], "by_source": pr["by_source"],
             "advisory_rows": adv["rows"], "advisory_languages": {k: round(v, 3) for k, v in adv["languages"].items()},
             "advisory_generated": adv["generated"]["rows"], "advisory_generated_kept": adv["generated"]["kept"],
-            "earlier_augmented": pr["previous_rows"], "earlier_augmented_kept": pr["previous_kept"]}
+            "earlier_augmented": pr["previous_rows"], "earlier_augmented_kept": pr["previous_kept"],
+            "rehearsal": pr.get("rehearsal")}
 
 
 def launch():
@@ -354,7 +390,8 @@ def launch():
     # which column is the prompt and which the completion); naming ours again is refused with a 400
     run = c.autoscientist.create(dataset_id=dataset_id, model=s["model"], training_method="instruction",
                                  data_format="chat", hyperparams=s["hyperparams"], max_iterations=s["max_iterations"],
-                                 target_win_rate=s["target_win_rate"], idempotency_key=key)
+                                 target_win_rate=s["target_win_rate"], idempotency_key=key,
+                                 **({"warm_start": s["warm_start"]} if s.get("warm_start") else {}))
     record(p, run_id=run.id, dataset_id=dataset_id, sha256=rep["sha256"], status=run.status, settings=s,
            composition=rep.get("composition", {}), attempt=attempt)
     gh_output(run_id=run.id)
@@ -406,7 +443,17 @@ COMPOSITION_STEP = "Training file"
 INVENT_STEP = "Invent (advisory data)"
 
 
-def training_steps_rows(comp: dict, advisory: dict) -> list[list[str]]:
+def warm_start_text(comp: dict, s: dict | None) -> str:
+    ws, reh = (s or {}).get("warm_start"), comp.get("rehearsal")
+    if not ws:
+        return ""
+    return (f" Training continued from the released adapter `{ws['hf_repo']}` (revision {ws['revision'][:8]}) for "
+            f"{(s or {}).get('hyperparams', {}).get('n_epochs', '?'):g} epoch(s): the new advisory rows plus "
+            + (f"{reh['per_task']} rehearsal rows per structured task, sampled from the complete {reh['complete_file_rows']}"
+               "-row file." if reh else "the structured rows."))
+
+
+def training_steps_rows(comp: dict, advisory: dict, s: dict | None = None) -> list[list[str]]:
     """The model card's rows for the training file of the run that succeeded, from what was measured at launch."""
     if not comp:
         return []
@@ -416,7 +463,7 @@ def training_steps_rows(comp: dict, advisory: dict) -> list[list[str]]:
              f"{comp['rows']} rows: {six} structured rows with exact labels and {comp['advisory_rows']} advisory rows "
              f"({langs or 'no language data'}). Of run 1's {comp['earlier_augmented']} augmented rows, "
              f"{comp['earlier_augmented_kept']} passed the checks (test-set overlap, held-out towns, damaged labels, "
-             "advisory rules in src/advisory_quality.py)."]]
+             "advisory rules in src/advisory_quality.py)." + warm_start_text(comp, s)]]
     if comp.get("advisory_generated"):
         parts = advisory.get("parts", {})
         rows.append([INVENT_STEP, "Adaptive Data",
@@ -427,7 +474,7 @@ def training_steps_rows(comp: dict, advisory: dict) -> list[list[str]]:
     return rows
 
 
-def how_made_text(comp: dict, advisory: dict) -> str:
+def how_made_text(comp: dict, advisory: dict, s: dict | None = None) -> str:
     """The dataset card's "how it was made", for the training file of the run that succeeded (measured at launch)."""
     six = sum(v for k, v in comp["by_task"].items() if k != "advisory")
     steps = [
@@ -444,7 +491,7 @@ def how_made_text(comp: dict, advisory: dict) -> str:
         f"on-topic, short, plain text and free of invented chemical doses. Of run 1's {comp['earlier_augmented']} "
         f"augmented rows, {comp['earlier_augmented_kept']} passed.",
         f"The training file: {comp['rows']} rows, {six} structured rows with exact labels and {comp['advisory_rows']} "
-        "advisory rows."]
+        "advisory rows." + warm_start_text(comp, s)]
     return "\n".join(f"{i}. {s}" for i, s in enumerate(steps, 1))
 
 
@@ -452,11 +499,11 @@ def finish(p: str, run_id: str, run=None):
     rec = record(p, run_id=run_id, status="succeeded")
     cfg = load_cfg(p)
     comp = rec.get("composition", {})
-    new_rows = training_steps_rows(comp, cfg.get("advisory_data", {}))
+    new_rows = training_steps_rows(comp, cfg.get("advisory_data", {}), rec.get("settings"))
     if new_rows:
         names = {r[0] for r in new_rows}
         cfg["training_steps"] = [r for r in cfg.get("training_steps", []) if r[0] not in names] + new_rows
-        cfg["how_made"] = how_made_text(comp, cfg.get("advisory_data", {}))
+        cfg["how_made"] = how_made_text(comp, cfg.get("advisory_data", {}), rec.get("settings"))
         save_cfg(p, cfg)
     gh_output(state="succeeded", run_id=run_id)
     won = f", best win rate {run.best_win_rate:.0%}" if run is not None and run.best_win_rate is not None else ""

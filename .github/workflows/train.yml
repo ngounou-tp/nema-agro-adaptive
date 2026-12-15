@@ -39,17 +39,17 @@ on:
         required: false
         default: ""
       learning_rate:
-        description: "LoRA learning rate (the first run used 1e-5 and was undertrained)"
+        description: "LoRA learning rate (empty = the training profile, configs/train_agro.json)"
         required: false
-        default: "1e-4"
+        default: ""
       max_iterations:
-        description: "AutoScientist iterations (each one is a training run; more = more credits)"
+        description: "AutoScientist iterations; each is a training run, more = more credits (empty = the training profile)"
         required: false
-        default: "3"
+        default: ""
       epochs:
-        description: "Epochs per training run (cost grows with rows x epochs x iterations; run 2 used 3)"
+        description: "Epochs per training run; cost grows with rows x epochs x iterations (empty = the training profile)"
         required: false
-        default: "3"
+        default: ""
       then_release:
         description: "When training succeeds, start the Release workflow (benchmark + republish)"
         type: boolean

@@ -43,6 +43,7 @@ LANG_HINTS = {"pcm": re.compile(r"\b(dey|wey|wetin|pikin|abeg|una|na|di|sabi|wah
                                r"quoi|faire|bonjour|svp|merci|peux|dois|quand)\b", re.I)}
 ADVISORY = "advisory"
 UPLOAD_COLUMNS = ("prompt", "completion", "task", "lang")  # the columns of the training file, on every row
+CHARS_PER_TOKEN = 2.9  # measured with the Qwen3 tokenizer on this project's training file (fr / en / pcm, tables)
 POOLED_SOURCES = {"previous_augmented"}  # rows retrieved from a general pool: they must be about Cameroon's region
 
 # defaults of configs/advisory_<p>.json -> "quality" (every value can be changed there)
@@ -178,19 +179,41 @@ def cap_advisory(rows: list[dict], max_share: float) -> tuple[list[dict], int]:
     limit = int(max_share / (1 - max_share) * structured) if max_share < 1 else len(advisory)
     if len(advisory) <= limit:
         return rows, 0
+    keep = _sample(advisory, limit)
+    out = [r for r in rows if r["task"] != ADVISORY or id(r) in keep]
+    return out, len(rows) - len(out)
+
+
+def _sample(rows: list[dict], limit: int) -> set[int]:
+    """ids of `limit` rows chosen by a hash of their prompt (the same rows every time), keeping each language's share.
+    Largest remainder: each language gets its share rounded down and the rows left go to the largest remainders, so
+    the total is exactly `limit` (rounding each share on its own can overshoot by one or two rows)."""
+    if len(rows) <= limit:
+        return {id(r) for r in rows}
     by_lang: dict[str, list] = {}
-    for r in advisory:
+    for r in rows:
         by_lang.setdefault(r.get("lang") or "unlabelled", []).append(r)
-    # largest remainder: each language gets its share rounded down, the rows left go to the largest remainders,
-    # so the total is exactly `limit` (rounding each share on its own can overshoot the cap by one or two rows)
-    exact = {lang: limit * len(items) / len(advisory) for lang, items in by_lang.items()}
+    exact = {lang: limit * len(items) / len(rows) for lang, items in by_lang.items()}
     quota = {lang: int(x) for lang, x in exact.items()}
     for lang in sorted(exact, key=lambda k: exact[k] - quota[k], reverse=True)[:limit - sum(quota.values())]:
         quota[lang] += 1
     keep = set()
     for lang, items in by_lang.items():
         keep |= {id(r) for r in sorted(items, key=_rank)[:quota[lang]]}
-    out = [r for r in rows if r["task"] != ADVISORY or id(r) in keep]
+    return keep
+
+
+def rehearse(rows: list[dict], per_task: int) -> tuple[list[dict], int]:
+    """For a run that continues from the released adapter: every advisory row (the new knowledge) plus `per_task`
+    rows of each structured task, the rehearsal that keeps what the adapter already knows. Returns (rows, left out)."""
+    by_task: dict[str, list] = {}
+    for r in rows:
+        if r["task"] != ADVISORY:
+            by_task.setdefault(r["task"], []).append(r)
+    keep = set()
+    for items in by_task.values():
+        keep |= _sample(items, per_task)
+    out = [r for r in rows if r["task"] == ADVISORY or id(r) in keep]
     return out, len(rows) - len(out)
 
 
@@ -250,7 +273,7 @@ def load_quality(project: str) -> dict:
 
 
 def main(project: str, previous: list[str], out: str, advisory: list[str] | None = None,
-         quality: dict | None = None) -> dict:
+         quality: dict | None = None, rehearsal_per_task: int | None = None) -> dict:
     from src.build_dataset import PROJECTS
     cfg = PROJECTS[project]
     q = {**QUALITY, **(quality if quality is not None else load_quality(project))}
@@ -265,6 +288,10 @@ def main(project: str, previous: list[str], out: str, advisory: list[str] | None
     kept_prev, dropped_prev = clean(raw_prev, test, keys, towns, q["max_completion_chars"])
     kept_adv, dropped_adv = clean(raw_adv, test, keys, towns, q["max_completion_chars"])
     merged, repeats = merge(current, kept_prev + kept_adv)
+    full = merged
+    rehearsal_left_out = 0
+    if rehearsal_per_task:
+        merged, rehearsal_left_out = rehearse(merged, rehearsal_per_task)
     merged, capped = cap_advisory(merged, q["max_advisory_share"])
     # every row with the same four columns, as run 2's upload: Adaption's ingestion refuses a file whose rows differ
     # (the source of each row is counted in the report below, not written in the file)
@@ -285,10 +312,14 @@ def main(project: str, previous: list[str], out: str, advisory: list[str] | None
                                    "why": dict(dropped_adv)}},
         # structured rows: measured against everything downloaded, as before (a damaged label still counts as lost
         # coverage); advisory rows: only those that pass today's rules count, since the rest are dropped on purpose.
-        # The quantity floor is quality["min_total_rows"].
+        # The quantity floor is quality["min_total_rows"]. A rehearsal run (continuing from the released adapter)
+        # trains on a sample on purpose: the merge is then checked on the complete file the sample is drawn from.
         "coverage_problems": coverage(
             [r for r in raw_prev if r.get("prompt") and r["task"] != ADVISORY]
-            + [r for r in kept_prev if r["task"] == ADVISORY], merged),
+            + [r for r in kept_prev if r["task"] == ADVISORY], full),
+        "rehearsal": {"per_task": rehearsal_per_task, "complete_file_rows": len(full),
+                      "left_out": rehearsal_left_out} if rehearsal_per_task else None,
+        "tokens_estimate": round(sum(len(r["prompt"]) + len(r["completion"]) + 1 for r in merged) / CHARS_PER_TOKEN),
     }
     report["gate_problems"], report["gate_warnings"] = quality_gates(report, q)
     Path(out).with_name(Path(out).stem + "_report.json").write_text(

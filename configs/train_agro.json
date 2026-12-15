@@ -1,0 +1,24 @@
+{
+  "_comment": "AutoScientist training settings, read by automation/train.py. 'profile' picks one block; any value typed in the Train workflow form (learning_rate, epochs, max_iterations) wins over it. The API cannot price a training run, so the budget profile is sized from the run that failed: 35,935 rows (about 21 million tokens) x 3 epochs x up to 3 iterations stopped after its first iteration on a 615-credit account (about 300 went to the advisory data). The budget profile trains about 6,700 rows (about 3 million tokens) for 1 epoch and 1 iteration, about 20x less per iteration: well under 315 credits if the cost follows the tokens trained on.",
+  "profile": "budget",
+  "profiles": {
+    "budget": {
+      "_why": "Continue from the released adapter (run 2, 97.4% on the benchmark) instead of starting again from the base model: it already knows the six tasks, so it needs the new advisory rows plus a rehearsal sample of the six tasks (so it does not forget them), once.",
+      "warm_start": {"hf_repo": "ngounou-tp/nema-agro-lora", "revision": "023be0f6d3a692ee2bd8a25eabf5b382cb66331c"},
+      "learning_rate": 5e-5,
+      "n_epochs": 1,
+      "max_iterations": 1,
+      "rehearsal_per_task": 600,
+      "min_total_rows": 0
+    },
+    "full": {
+      "_why": "Train from the base model on the whole file (run 2's recipe). Needs far more credits.",
+      "warm_start": null,
+      "learning_rate": 1e-4,
+      "n_epochs": 3,
+      "max_iterations": 3,
+      "rehearsal_per_task": null,
+      "min_total_rows": 34134
+    }
+  }
+}

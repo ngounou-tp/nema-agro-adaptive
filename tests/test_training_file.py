@@ -53,6 +53,19 @@ class CapTests(unittest.TestCase):
             self.assertLessEqual(sum(r["task"] == "advisory" for r in out), structured)
 
 
+class RehearsalTests(unittest.TestCase):
+    def test_every_advisory_row_and_a_sample_per_task_keeping_the_languages(self):
+        rows = [{"prompt": f"{t}{l}{i}", "task": t, "lang": l} for t in ("agro_unit_price", "agro_coop_ledger")
+                for l, n in (("fr", 60), ("en", 30), ("pcm", 10)) for i in range(n)]
+        rows += [{"prompt": f"a{i}", "task": "advisory", "lang": "fr"} for i in range(25)]
+        out, left = pd.rehearse(rows, 20)
+        by = lambda t, l=None: sum(r["task"] == t and (l is None or r["lang"] == l) for r in out)  # noqa: E731
+        self.assertEqual((by("agro_unit_price"), by("agro_coop_ledger"), by("advisory"), left), (20, 20, 25, 160))
+        self.assertEqual((by("agro_unit_price", "fr"), by("agro_unit_price", "en"), by("agro_unit_price", "pcm")),
+                         (12, 6, 2))
+        self.assertEqual(pd.rehearse(rows, 20)[0], out)  # the same sample every time
+
+
 class GateTests(unittest.TestCase):
     def report(self, total=100, adv=40, langs=None, gen=(50, 5)):
         return {"final_rows": total, "advisory": {"rows": adv, "languages": langs or {"fr": 0.45, "en": 0.30, "pcm": 0.25},
@@ -116,6 +129,16 @@ class MainTests(unittest.TestCase):
         # the same four columns on every row: Adaption refused the file when some rows had an extra column
         self.assertEqual({tuple(sorted(r)) for r in rows}, {("completion", "lang", "prompt", "task")})
         self.assertEqual(rep["by_source"], {"generated with exact labels": 6, "advisory_generated": 5})
+
+    def test_a_rehearsal_file_is_small_but_checked_on_the_complete_file(self):
+        gen = [advisory("fr", i) for i in range(3)] + [advisory("en", 1), advisory("pcm", 1)]
+        out = str(self.build / "agro" / "train_upload.jsonl")
+        rep = pd.main("agro", [], out, [self.write("adv.jsonl", gen)], quality={"max_advisory_share": 0.9},
+                      rehearsal_per_task=2)  # tiny file: the 50% cap would trim the advice (3,076 vs 3,600 for real)
+        self.assertEqual(rep["by_task"], {"agro_unit_price": 2, "advisory": 5})
+        self.assertEqual(rep["rehearsal"], {"per_task": 2, "complete_file_rows": 11, "left_out": 4})
+        self.assertEqual(rep["coverage_problems"], [])
+        self.assertGreater(rep["tokens_estimate"], 0)
 
     def test_too_many_rejected_rows_stop_the_launch(self):
         gen = [advisory("fr", 1)] + [{"enhanced_prompt": "What is cobalt perchlorate?", "enhanced_completion": "A salt."}] * 3

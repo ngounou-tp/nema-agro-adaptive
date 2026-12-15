@@ -231,6 +231,45 @@ class AdvisoryTests(unittest.TestCase):
         self.assertIn("one request per language", steps[train.INVENT_STEP][2])
         self.assertIn("9 advisory rows", self.cfg()["how_made"])
 
+    def write_profile(self, name="budget"):
+        profiles = {"budget": {"warm_start": {"hf_repo": "me/lora", "revision": "abc12345"},
+                               "learning_rate": 5e-5, "n_epochs": 1, "max_iterations": 1, "rehearsal_per_task": 1,
+                               "min_total_rows": 0},
+                    "full": {"warm_start": None, "learning_rate": 1e-4, "n_epochs": 3, "max_iterations": 3,
+                             "rehearsal_per_task": None, "min_total_rows": 0}}
+        (self.root / "configs" / "train_agro.json").write_text(json.dumps({"profile": name, "profiles": profiles}),
+                                                               encoding="utf-8")
+
+    def test_the_budget_profile_continues_from_the_released_adapter_on_a_small_file(self):
+        self.write_profile()
+        advisory.generate()
+        self.assertEqual(train.launch(), "run-2")
+        sent = self.fake.created[-1]
+        self.assertEqual(sent["warm_start"], {"hf_repo": "me/lora", "revision": "abc12345"})  # the two fields the API takes
+        self.assertEqual((sent["hyperparams"]["n_epochs"], sent["hyperparams"]["learning_rate"], sent["max_iterations"]),
+                         (1.0, 5e-5, 1))
+        rows = [json.loads(l) for l in open(train.training_file("agro"), encoding="utf-8")]
+        self.assertEqual(sum(r["task"] == "agro_unit_price" for r in rows), 1)  # rehearsal sample of 1 per task
+        steps = {r[0]: r for r in self.cfg()["training_steps"]}
+        self.assertIn("continued from the released adapter `me/lora`", steps[train.COMPOSITION_STEP][2])
+
+    def test_a_value_typed_in_the_form_wins_over_the_profile(self):
+        self.write_profile()
+        with mock.patch.dict(os.environ, {"EPOCHS": "2", "MAX_ITERATIONS": "", "LEARNING_RATE": ""}):
+            s = train.settings({}, train.train_profile("agro"))
+        self.assertEqual((s["hyperparams"]["n_epochs"], s["max_iterations"], s["profile"]), (2.0, 1, "budget"))
+
+    def test_the_full_profile_sends_no_warm_start(self):
+        self.write_profile("full")
+        s = train.settings({}, train.train_profile("agro"))
+        self.assertNotIn("warm_start", s)
+        self.assertEqual((s["hyperparams"]["n_epochs"], s["max_iterations"]), (3.0, 3))
+
+    def test_an_unknown_profile_stops(self):
+        self.write_profile()
+        with mock.patch.dict(os.environ, {"TRAIN_PROFILE": "cheap"}), self.assertRaises(SystemExit):
+            train.train_profile("agro")
+
     def test_waits_end_before_the_job_limit(self):
         from automation.common import deadline
         with mock.patch.dict(os.environ, {"JOB_STARTED": str(advisory.time.time() - 340 * 60)}):

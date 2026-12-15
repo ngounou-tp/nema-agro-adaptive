@@ -212,7 +212,12 @@ nothing useful to a Cameroonian farmer, so the next training run replaces them (
    - advisory rows are at most half of it;
    - at most 40% of the generated rows are rejected;
    - each language is near its share.
-5. **The training file is charted before training** (`assets/training-data/`), with the same views as Visualize:
+5. **Training sized to the credits** (`configs/train_agro.json`, profile `budget`). Training continues from the released
+   adapter (Adaption's warm start) instead of starting again from the base model. It trains for 1 epoch and 1
+   iteration on the new advisory rows plus 600 rehearsal rows per task, so the model keeps what it knows. That is
+   about 6,700 rows and 3 million tokens, about 20× less per iteration than training on the whole file. The `full`
+   profile is run 2's recipe, for when there are credits.
+6. **The training file is charted before training** (`assets/training-data/`), with the same views as Visualize:
    rows per task and language, answer length, advisory topics, training rows per region of Cameroon. The dataset card
    shows the same charts for the published file.
 
