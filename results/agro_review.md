@@ -1,4 +1,4 @@
-# NEMA-Agro benchmark review
+# agro benchmark review
 
 Notebook: https://www.kaggle.com/code/patriciatchuinteu/nema-agro-eval  
 Overall: base **62.1%**, base 3-shot **61.0%**, adapted **97.4%**
@@ -135,7 +135,8 @@ Notes de collecte maize (année 2026). 1 sac = 100 kg.
 **Adapted**
 
 ````
-{"date": "2026-11-15", "member": "Mbarga Jean", "product": "maize", "quantity_kg": 100}
+{"entries": [{"date": "2026-11-15", "member": "Mbarga Jean", "product": "maize", "quantity_kg": 100}, {"date": "2026-11-16", "member": "Ateba Joseph", "product": "maize", "quantity_kg": 300}, {"date": "2026-11-20", "member": "Mbarga Jean", "product": "maize", "quantity_kg": 280}, {"date": "2026-11-14", "member": "Fon Peter", "product": "maize", "quantity_kg": 100}, {"date": "2026-11-18", "member": "Ateba Joseph", "product": "maize", "quantity_kg": 100}, {"date": "2026-11-16", "member": "Ateba Joseph", "product": "maize", "quantity_kg": 144}, {"date": "2026-11-15", "member": "Ngo Bilong Marie", "product": "maize", "quantity_kg": 500}], "totals_kg": {"Ateba Joseph": 544, "F
+[... cut ...]
 ````
 
 </details>
@@ -173,7 +174,7 @@ Task: agro_coop_ledger. Turn the delivery notes into JSON with keys: entries (li
 **Adapted**
 
 ````
-{"date": "2026-12-02", "member": "Ayuk Grace", "product": "coffee", "quantity_kg": 157}
+{"entries": [{"date": "2026-12-02", "member": "Ayuk Grace", "product": "coffee", "quantity_kg": 157}, {"date": "2026-11-27", "member": "Fouda Martin", "product": "coffee", "quantity_kg": 300}, {"date": "2026-11-30", "member": "Mballa Rose", "product": "coffee", "quantity_kg": 168}, {"date": "2026-11-29", "member": "Mballa Rose", "product": "coffee", "quantity_kg": 180}], "totals_kg": {"Ayuk Grace": 157, "Fouda Martin": 300, "Mballa Rose": 348}}
 ````
 
 </details>
@@ -220,7 +221,8 @@ Notes de collecte cocoa (année 2026). 1 sac = 65 kg.
 **Adapted**
 
 ````
-{"date": "2026-07-12", "member": "Ateba Joseph", "product": "cocoa", "quantity_kg": 174}
+{"entries": [{"date": "2026-07-12", "member": "Ateba Joseph", "product": "cocoa", "quantity_kg": 174}, {"date": "2026-07-12", "member": "Ngo Bilong Marie", "product": "cocoa", "quantity_kg": 304}, {"date": "2026-07-17", "member": "Bello Ousmane", "product": "cocoa", "quantity_kg": 107}, {"date": "2026-07-16", "member": "Tchoumi Paul", "product": "cocoa", "quantity_kg": 390}, {"date": "2026-07-11", "member": "Ngo Bilong Marie", "product": "cocoa", "quantity_kg": 275}, {"date": "2026-07-14", "member": "Ateba Joseph", "product": "cocoa", "quantity_kg": 125}, {"date": "2026-07-13", "member": "Bello Ousmane", "product": "cocoa", "quantity_kg": 260}, {"date": "2026-07-12", "mem
+[... cut ...]
 ````
 
 </details>
@@ -267,7 +269,7 @@ assistant
 **Adapted**
 
 ````
-{"date": "2026-07-22", "member": "Djoumessi Lucie", "product": "cocoa", "quantity_kg": 334}
+{"entries": [{"date": "2026-07-22", "member": "Djoumessi Lucie", "product": "cocoa", "quantity_kg": 334}, {"date": "2026-07-25", "member": "Abena Sylvie", "product": "cocoa", "quantity_kg": 201}, {"date": "2026-07-27", "member": "Abena Sylvie", "product": "cocoa", "quantity_kg": 260}, {"date": "2026-07-24", "member": "Fon Peter", "product": "cocoa", "quantity_kg": 243}, {"date": "2026-07-22", "member": "Ekane Divine", "product": "cocoa", "quantity_kg": 190}, {"date": "2026-07-23", "member": "Ekane Divine", "product": "cocoa", "quantity_kg": 365}], "totals_kg": {"Abena Sylvie": 461, "Djoumessi Lucie": 334, "Ekane Divine": 555, "Fon Peter": 243}}
 ````
 
 </details>
@@ -313,7 +315,8 @@ Collection notes, cocoa (2026). 1 bag = 65 kg.
 **Adapted**
 
 ````
-{"date": "2026-05-03", "member": "Mbarga Jean", "product": "cocoa", "quantity_kg": 361}
+{"entries": [{"date": "2026-05-03", "member": "Mbarga Jean", "product": "cocoa", "quantity_kg": 361}, {"date": "2026-05-07", "member": "Mefire Aicha", "product": "cocoa", "quantity_kg": 195}, {"date": "2026-05-06", "member": "Ngo Bilong Marie", "product": "cocoa", "quantity_kg": 195}, {"date": "2026-05-06", "member": "Mbarga Jean", "product": "cocoa", "quantity_kg": 53}, {"date": "2026-05-06", "member": "Ndi Clovis", "product": "cocoa", "quantity_kg": 334}, {"date": "2026-05-07", "member": "Mefire Aicha", "product": "cocoa", "quantity_kg": 195}, {"date": "2026-05-09", "member": "Ngo Bilong Marie", "product": "cocoa", "quantity_kg": 130}, {"date": "2026-05-05", "member": "
+[... cut ...]
 ````
 
 </details>
@@ -360,7 +363,8 @@ Notes de collecte groundnut (année 2026). 1 sac = 50 kg.
 **Adapted**
 
 ````
-{"date": "2026-12-08", "member": "Fouda Martin", "product": "groundnut", "quantity_kg": 300}
+{"entries": [{"date": "2026-12-08", "member": "Fouda Martin", "product": "groundnut", "quantity_kg": 300}, {"date": "2026-12-05", "member": "Ewane Eric", "product": "groundnut", "quantity_kg": 32}, {"date": "2026-12-06", "member": "Fouda Martin", "product": "groundnut", "quantity_kg": 100}, {"date": "2026-12-09", "member": "Tabi Esther", "product": "groundnut", "quantity_kg": 100}, {"date": "2026-12-10", "member": "Mbarga Jean", "product": "groundnut", "quantity_kg": 194}, {"date": "2026-12-06", "member": "Ewane Eric", "product": "groundnut", "quantity_kg": 250}, {"date": "2026-12-05", "member": "Ewane Eric", "product": "groundnut", "quantity_kg": 300}, {"date": "2026-12-
+[... cut ...]
 ````
 
 </details>
@@ -405,7 +409,8 @@ Collection notes for rice (2026). One bag = 50 kg.
 **Adapted**
 
 ````
-{"date": "2026-10-30", "member": "Ayuk Grace", "product": "rice", "quantity_kg": 184}
+{"entries": [{"date": "2026-10-30", "member": "Ayuk Grace", "product": "rice", "quantity_kg": 184}, {"date": "2026-10-31", "member": "Fon Peter", "product": "rice", "quantity_kg": 200}, {"date": "2026-10-28", "member": "Fon Peter", "product": "rice", "quantity_kg": 62}, {"date": "2026-10-25", "member": "Bello Ousmane", "product": "rice", "quantity_kg": 300}, {"date": "2026-10-31", "member": "Nana Brigitte", "product": "rice", "quantity_kg": 226}, {"date": "2026-10-29", "member": "Ayuk Grace", "product": "rice", "quantity_kg": 234}, {"date": "2026-10-25", "member": "Djoumessi Lucie", "product": "rice", "quantity_kg": 300}, {"date": "2026-10-25", "member": "Djoumessi Lucie"
+[... cut ...]
 ````
 
 </details>
@@ -453,7 +458,7 @@ Collection notes for maize (2026). One bag = 100 kg.
 **Adapted**
 
 ````
-{"date": "2026-03-08", "member": "Ndi Clovis", "product": "maize", "quantity_kg": 225}
+{"entries": [{"date": "2026-03-08", "member": "Ndi Clovis", "product": "maize", "quantity_kg": 225}, {"date": "2026-03-09", "member": "Ayuk Grace", "product": "maize", "quantity_kg": 200}, {"date": "2026-03-04", "member": "Ateba Joseph", "product": "maize", "quantity_kg": 112}, {"date": "2026-03-05", "member": "Ateba Joseph", "product": "maize", "quantity_kg": 135}, {"date": "2026-03-08", "member": "Ndi Clovis", "product": "maize", "quantity_kg": 100}], "totals_kg": {"Ateba Joseph": 247, "Ayuk Grace": 200, "Ndi Clovis": 325}}
 ````
 
 </details>
@@ -498,7 +503,8 @@ Collection notes for soybean (2026). One bag = 100 kg.
 **Adapted**
 
 ````
-{"date": "2026-02-18", "member": "Djoumessi Lucie", "product": "soybean", "quantity_kg": 251}
+{"entries": [{"date": "2026-02-18", "member": "Djoumessi Lucie", "product": "soybean", "quantity_kg": 251}, {"date": "2026-02-14", "member": "Kamga Alain", "product": "soybean", "quantity_kg": 600}, {"date": "2026-02-18", "member": "Ngo Bilong Marie", "product": "soybean", "quantity_kg": 100}, {"date": "2026-02-14", "member": "Nkeng Judith", "product": "soybean", "quantity_kg": 85}, {"date": "2026-02-16", "member": "Kamga Alain", "product": "soybean", "quantity_kg": 317}, {"date": "2026-02-18", "member": "Kamga Alain", "product": "soybean", "quantity_kg": 358}, {"date": "2026-02-17", "member": "Djoumessi Lucie", "product": "soybean", "quantity_kg": 300}], "totals_kg": {"D
+[... cut ...]
 ````
 
 </details>
