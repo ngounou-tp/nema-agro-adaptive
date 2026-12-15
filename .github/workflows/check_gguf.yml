@@ -1,0 +1,43 @@
+# Check Scout GGUF: can the published LoRA run on llama.cpp (the only way a 109B base fits the free Kaggle T4)?
+# Converts the adapter with llama.cpp's converter against the base's config, and lists the base GGUFs that fit the
+# Kaggle notebook. Writes results/gguf_check.json (committed). Runs on push of this file or on demand; no credits.
+name: Check Scout GGUF
+
+on:
+  push:
+    branches: [main]
+    paths: [".github/workflows/check_gguf.yml", "automation/gguf_lora.py"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  PROJECT: agro
+  HF_TOKEN: ${{ secrets.HF_TOKEN }}
+  PYTHONUNBUFFERED: "1"
+
+jobs:
+  check:
+    name: Convert the LoRA to GGUF
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - name: llama.cpp converter (latest release)
+        run: |
+          TAG=$(curl -fsSL https://api.github.com/repos/ggml-org/llama.cpp/releases/latest | python -c "import json,sys; print(json.load(sys.stdin)['tag_name'])")
+          git clone -q --depth 1 --branch "$TAG" https://github.com/ggml-org/llama.cpp "$RUNNER_TEMP/llama.cpp"
+          pip install -q -r "$RUNNER_TEMP/llama.cpp/requirements/requirements-convert_lora_to_gguf.txt"
+          pip install -q -r requirements.txt
+          echo "llama.cpp $TAG"
+      - name: Convert and report
+        id: check
+        continue-on-error: true
+        run: python -m automation.gguf_lora check --llama "$RUNNER_TEMP/llama.cpp" --out "$RUNNER_TEMP/gguf"
+      - name: Save the report in the repo
+        if: always()
+        run: >-
+          bash scripts/save_to_repo.sh "check(agro): LoRA in llama.cpp format" results/gguf_check.json
