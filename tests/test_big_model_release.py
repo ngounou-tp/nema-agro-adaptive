@@ -53,6 +53,32 @@ class ResolveTests(unittest.TestCase):
         self.assertEqual(len(hub.uploads), 1)  # already right, or another model entirely: left alone
 
 
+class GgufPathTests(unittest.TestCase):
+    def test_a_base_with_a_public_gguf_is_benchmarked_on_llama_cpp(self):
+        class Api:
+            def list_repo_files(self, repo):
+                if repo == "unsloth/Llama-4-Scout-17B-16E-Instruct-GGUF":
+                    return ["Q2_K/x-00001-of-00002.gguf"]
+                raise KeyError(repo)
+        self.assertEqual(resolve.base_gguf(Api(), SCOUT, {}), "unsloth/Llama-4-Scout-17B-16E-Instruct-GGUF")
+        self.assertEqual(resolve.base_gguf(Api(), "org/Unknown-70B", {}), "")
+
+    def test_the_llama_cpp_notebook(self):
+        from automation import kaggle_eval
+        st = {"kernel_title": "NEMA-Agro eval", "base": SCOUT, "adapter": "me/lora", "project": "agro",
+              "benchmark": "kaggle-gguf", "base_gguf_repo": "unsloth/Llama-4-Scout-17B-16E-Instruct-GGUF"}
+        nb = kaggle_eval.notebook(st, "abc123", 600)
+        text = "\n".join(c["source"] for c in nb["cells"])
+        for part in ("GGUF_REPO = 'unsloth/Llama-4-Scout-17B-16E-Instruct-GGUF'", "--lora-init-without-apply",
+                     "src.eval.run_eval_gguf", "src.eval.score", "'engine':", "COMMIT = 'abc123'"):
+            self.assertIn(part, text)
+        for c in nb["cells"]:  # every code cell compiles (the notebook is generated as text)
+            if c["cell_type"] == "code":
+                compile(c["source"], "cell", "exec")
+        plain = kaggle_eval.notebook({**st, "benchmark": "kaggle", "base": "Qwen/Qwen3-4B-Base"}, "abc", 180)
+        self.assertNotIn("llama.cpp", "\n".join(c["source"] for c in plain["cells"] if c["cell_type"] == "code"))
+
+
 class HostedGapTests(unittest.TestCase):
     """The API benchmark is chosen only when Adaption serves both models (the release check compares them)."""
 

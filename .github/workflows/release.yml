@@ -64,7 +64,8 @@ env:
 jobs:
   plan:
     # Resolves the settings once (copies a new adapter from Adaption) and decides how the model can be measured:
-    # benchmark = kaggle (the base fits the free T4), adaption (too big for it, but Adaption serves the trained model:
+    # benchmark = kaggle (the base fits the free T4), kaggle-gguf (too big for PyTorch there: llama.cpp with a quantised
+    # GGUF of the base and the LoRA converted, same notebook), adaption (Adaption serves both models:
     # CamAgriBench through its inference API) or none (no benchmark: the cards say so). No GGUF or Space unless kaggle.
     name: Resolve settings, choose the benchmark
     runs-on: ubuntu-latest
@@ -82,7 +83,7 @@ jobs:
   benchmark:
     name: Benchmark on Kaggle GPU
     needs: plan
-    if: inputs.stage == 'all' && needs.plan.outputs.benchmark == 'kaggle'
+    if: inputs.stage == 'all' && startsWith(needs.plan.outputs.benchmark, 'kaggle')
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -100,7 +101,7 @@ jobs:
     # of this workflow with stage = publish, which waits on: you never have to come back and re-run anything.
     name: Wait for the Kaggle benchmark
     needs: [plan, benchmark]
-    if: ${{ !cancelled() && needs.plan.outputs.benchmark == 'kaggle' && (needs.benchmark.result == 'success' || inputs.stage == 'publish') }}
+    if: ${{ !cancelled() && startsWith(needs.plan.outputs.benchmark, 'kaggle') && (needs.benchmark.result == 'success' || inputs.stage == 'publish') }}
     runs-on: ubuntu-latest
     timeout-minutes: 360
     outputs:
@@ -170,7 +171,7 @@ jobs:
     name: Check, cards, publish
     needs: [plan, await, gguf]   # gguf first, so the model card can link the offline build (it never blocks: continue-on-error)
     # a model too big to benchmark is published without results (BENCHMARK=none): its cards say it was not measured
-    if: ${{ !cancelled() && (needs.await.outputs.ready == 'true' || (needs.plan.outputs.benchmark != 'kaggle' && inputs.stage != 'demo' && inputs.stage != 'gguf')) }}
+    if: ${{ !cancelled() && (needs.await.outputs.ready == 'true' || (!startsWith(needs.plan.outputs.benchmark, 'kaggle') && inputs.stage != 'demo' && inputs.stage != 'gguf')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -182,7 +183,7 @@ jobs:
       - run: bash scripts/build_all.sh
       - run: python -m automation.resolve
       - name: Download the benchmark results from Kaggle
-        if: needs.plan.outputs.benchmark == 'kaggle'
+        if: startsWith(needs.plan.outputs.benchmark, 'kaggle')
         run: python -m automation.kaggle_eval fetch
       - name: Benchmark through Adaption's inference API (a model too big for the free T4)
         if: needs.plan.outputs.benchmark == 'adaption'

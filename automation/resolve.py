@@ -205,6 +205,20 @@ def base_params(api, base: str) -> float | None:
     return float(m.group(1)) * 1e9 * (int(m.group(2)) if m.group(2) else 1)
 
 
+def base_gguf(api, base: str, cfg: dict) -> str:
+    """A public GGUF repo of the base (configs -> base_gguf_repo, else unsloth's), '' when there is none."""
+    from automation.gguf_lora import GGUF_REPO
+    for repo in (cfg.get("base_gguf_repo"), GGUF_REPO.get(base), f"unsloth/{base.split('/')[-1]}-GGUF"):
+        if not repo:
+            continue
+        try:
+            if any(f.endswith(".gguf") for f in api.list_repo_files(repo)):
+                return repo
+        except Exception:  # noqa: BLE001 - no such repo
+            continue
+    return ""
+
+
 def hosted_gap(client, cfg: dict, base: str) -> str:
     """'' when Adaption's inference API serves both the base and the trained model (configs -> hosted_model,
     hosted_base_model), else what is missing."""
@@ -312,10 +326,16 @@ def main():
     params = base_params(api, base)
     # too big for the free T4: measured through Adaption's inference API when it serves both the base and the trained
     # model (the release check compares them), else published as not benchmarked
-    benchmark, why_none = "kaggle", ""
+    # too big for PyTorch on the free T4: on llama.cpp in the Kaggle notebook when a public GGUF of the base exists,
+    # else through Adaption's inference API when it serves both models, else published as not benchmarked
+    benchmark, why_none, gguf_repo = "kaggle", "", ""
     if params is not None and params > MAX_BENCHMARK_PARAMS:
-        why_none = hosted_gap(client, cfg, base)
-        benchmark = "none" if why_none else "adaption"
+        gguf_repo = base_gguf(api, base, cfg)
+        if gguf_repo:
+            benchmark = "kaggle-gguf"
+        else:
+            why_none = hosted_gap(client, cfg, base)
+            benchmark = "none" if why_none else "adaption"
         if why_none:
             print(f"::warning::not benchmarked: {why_none}")
 
@@ -370,7 +390,7 @@ def main():
              "kernel_id": f"{kaggle_user}/{kernel_slug}", "kernel_title": f"{names['title']} eval",
              "notebook_url": cfg["kaggle_notebook_url"], "adaption_run_id": getattr(run, "id", ""),
              "adaption_dataset_id": getattr(run, "dataset_id", "") or "", "winrate": winrate,
-             "licence_problems": lic_problems, "benchmark": benchmark, "base_params": params}
+             "licence_problems": lic_problems, "benchmark": benchmark, "base_params": params, "base_gguf_repo": gguf_repo}
     save_state(state)
     gh_output(kernel_id=state["kernel_id"], adapter=adapter, base=base, hf_user=hf_user, benchmark=benchmark)
     gh_summary("### Settings resolved automatically\n\n"
@@ -381,6 +401,9 @@ def main():
                f"| Dataset licence | `{hf_lic}` (strictest of your sources) |\n"
                f"| Kaggle notebook | {cfg['kaggle_notebook_url']} |\n"
                "| Benchmark | " + ("Kaggle T4" if benchmark == "kaggle" else
+                                   f"Kaggle T4 on llama.cpp (base GGUF from `{gguf_repo}`): the base of about "
+                                   f"{params / 1e9:.0f}B parameters does not fit the T4 in PyTorch; no GGUF build or Space"
+                                   if benchmark == "kaggle-gguf" else
                                    f"Adaption's inference API (`{cfg['hosted_model']}`): the base of about "
                                    f"{params / 1e9:.0f}B parameters does not fit the free Kaggle T4; no GGUF or Space"
                                    if benchmark == "adaption" else

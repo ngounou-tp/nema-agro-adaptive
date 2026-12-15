@@ -37,24 +37,32 @@ def quant_sizes(api, repo: str) -> dict[str, float]:
     return dict(sorted(sizes.items(), key=lambda kv: kv[1]))
 
 
-def check(llama: str, out: str) -> dict:
-    from huggingface_hub import HfApi, snapshot_download
-    p = project()
-    cfg = load_cfg(p)
-    base, adapter = cfg["base_model"], cfg["hf_model_repo"]
-    api = HfApi(token=env("HF_TOKEN") or None)
+def convert(llama: str, adapter: str, base: str, out: str, token: str | None = None) -> tuple[Path, str, int]:
+    """The adapter of `adapter` (Hub repo) as an f16 llama.cpp LoRA in `out`/lora.gguf, converted against the base's
+    config only. Returns (path, converter log, exit code). Used here and by the Kaggle notebook (kaggle-gguf)."""
+    from huggingface_hub import snapshot_download
     work = Path(out)
     work.mkdir(parents=True, exist_ok=True)
     adir = snapshot_download(adapter, allow_patterns=["adapter_config.json", "adapter_model.safetensors"],
-                             local_dir=str(work / "adapter"), token=env("HF_TOKEN") or None)
+                             local_dir=str(work / "adapter"), token=token)
     bdir = snapshot_download(CONFIG_MIRROR.get(base, base), allow_patterns=["config.json", "tokenizer_config.json",
                                                                            "generation_config.json"],
                              local_dir=str(work / "base"))
     gguf = work / "lora.gguf"
     r = subprocess.run([sys.executable, f"{llama}/convert_lora_to_gguf.py", adir, "--base", bdir, "--outfile",
                         str(gguf), "--outtype", "f16"], capture_output=True, text=True)
-    report = {"base": base, "adapter": adapter, "converted": r.returncode == 0 and gguf.exists(),
-              "convert_log_tail": (r.stdout + r.stderr)[-3000:]}
+    return gguf, r.stdout + r.stderr, r.returncode
+
+
+def check(llama: str, out: str) -> dict:
+    from huggingface_hub import HfApi
+    p = project()
+    cfg = load_cfg(p)
+    base, adapter = cfg["base_model"], cfg["hf_model_repo"]
+    api = HfApi(token=env("HF_TOKEN") or None)
+    gguf, log, code = convert(llama, adapter, base, out, env("HF_TOKEN") or None)
+    report = {"base": base, "adapter": adapter, "converted": code == 0 and gguf.exists(),
+              "convert_log_tail": log[-3000:]}
     if report["converted"]:
         sys.path.insert(0, f"{llama}/gguf-py")
         from gguf import GGUFReader

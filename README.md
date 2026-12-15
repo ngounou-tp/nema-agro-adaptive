@@ -6,10 +6,11 @@ answers for the NEMA agricultural marketplace, and gives short farm advice for C
 **Current release: Llama-4-Scout NEMA-Agro LoRA.** Built with Llama. A LoRA adapter for
 `meta-llama/Llama-4-Scout-17B-16E-Instruct`, trained by Adaption AutoScientist (run `a9a15ca5`, started in the Adaption
 app) on `nema-agro-train-3378a55d (augmented)`, 38,160 rows. That dataset was built from this repo's checked training
-file: the six structured tasks with exact labels, plus advice for Cameroon. **It is not benchmarked yet.** The
-109B-parameter base does not fit the free Kaggle T4 that runs CamAgriBench. Adaption's inference API serves neither
-this base nor the trained model, so the base-versus-adapted comparison that the release check requires cannot run
-there either. AutoScientist's own win rate is reported instead.
+file: the six structured tasks with exact labels, plus advice for Cameroon. The 109B-parameter base does not fit
+Kaggle's free T4s in PyTorch, so CamAgriBench runs it on llama.cpp in the same Kaggle notebook. The base is a
+quantised GGUF (the largest that fits the machine), and the adapter is converted to llama.cpp's format and switched
+per request for the base-versus-adapted comparison. The scores are therefore those of the quantised base with the
+adapter; the model card names the quantisation.
 
 The previous release, a LoRA adapter on `Qwen/Qwen3-4B-Base` (run 2), scored **97.4%** on the held-out benchmark,
 against **62.1%** for the base model and 61.0% for the base model given three solved examples. The *Results* section

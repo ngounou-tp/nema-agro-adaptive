@@ -75,6 +75,12 @@ def main(project, adapter_dir):
     safety = (safety_path.read_text(encoding="utf-8").strip() if safety_path.exists()
               else "Not measured in this release (the benchmark did not include the `test_redteam` split).")
     measured = os.environ.get("BENCHMARK", "kaggle") != "none"  # none: base too big for the free benchmark
+    meta_path = ROOT / "results" / f"{project}_meta.json"
+    engine = json.loads(meta_path.read_text(encoding="utf-8")).get("engine", "") if measured and meta_path.exists() else ""
+    if engine:  # measured on llama.cpp with a quantised base: the scores are those of that setup, said so with them
+        results += (f"\n\nMeasured with {engine}, on {json.loads(meta_path.read_text(encoding='utf-8'))['gpu_count']} x "
+                    f"{json.loads(meta_path.read_text(encoding='utf-8'))['gpu']}: the 109B base does not fit the free "
+                    "GPU in 16-bit, so these are the scores of the quantised base with the adapter.")
     if not measured:  # the results files belong to an earlier model: never shown as this one's
         results = (f"**Not benchmarked.** `{cfg['base_model']}` does not fit the free Kaggle T4 that runs "
                    f"{cfg['bench_name']}, so this adapter has no score on the frozen test set yet (its `test_id`, "

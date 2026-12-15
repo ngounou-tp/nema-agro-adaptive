@@ -137,6 +137,135 @@ meta = {'per_bucket': choice, 'batch_size': batch, 'eval_seconds': round(eval_s)
 json.dump(meta, open(f'results/{PROJECT}_meta.json', 'w'), indent=2)
 print(json.dumps(meta, indent=2))"""
 
+# ------------------------------------------------------------------ kaggle-gguf: a base too big for PyTorch on a T4
+INTRO_GGUF = """# {title}: benchmark (base vs base + 3 examples vs adapted), on llama.cpp
+
+Started automatically by the GitHub workflow `release.yml` of [{repo}]({repo_url}) at commit `{sha}`.
+The base `{base}` (109B parameters) does not fit two 16 GB T4s in PyTorch, so this notebook runs it with
+[llama.cpp](https://github.com/ggml-org/llama.cpp): a quantised GGUF of the base from [`{gguf_repo}`](https://huggingface.co/{gguf_repo})
+(the largest that fits this machine's disk and memory, chosen below), split between the two GPUs and the CPU, and the
+LoRA adapter [`{adapter}`](https://huggingface.co/{adapter}) converted to llama.cpp's format. The adapter is switched per
+request, so the three systems are the same weights:
+
+* **Base**: adapter off · **Base 3-shot**: adapter off, 3 solved training examples in the prompt · **Adapted**: adapter on
+
+Same frozen test set, sample, prompts (the GGUF's chat template), greedy decoding and scorer as the PyTorch notebook.
+A 5-examples-per-task trial run times the machine first; the full run uses the largest size that fits the budget.
+The scores are those of the quantised base with the adapter: the quantisation is named in the results."""
+
+PARAMS_GGUF = """PROJECT = {project!r}
+BASE = {base!r}
+ADAPTER = {adapter!r}
+GGUF_REPO = {gguf_repo!r}
+# largest first: the first one that fits the free disk and GPU + CPU memory is used
+QUANTS = ('UD-Q3_K_XL', 'Q3_K_S', 'UD-IQ3_XXS', 'UD-Q2_K_XL', 'Q2_K_L', 'Q2_K', 'UD-IQ2_M', 'UD-IQ2_XXS', 'UD-IQ1_M', 'UD-IQ1_S')
+REPO = {repo_url!r}
+COMMIT = {sha!r}
+BUDGET_MIN = {budget}          # minutes this notebook may use in total (Kaggle stops a notebook after 12 hours)
+CANDIDATES = (15, 10, 5)       # examples per (task, split), largest that fits the budget
+FEWSHOT = 3"""
+
+SETUP_GGUF = """import glob, torch
+sys.path.insert(0, '.')
+from automation.gguf_lora import convert, quant_sizes
+from huggingface_hub import HfApi, snapshot_download
+
+# where the ~40-50 GB go: the scratch disk with the most room (/kaggle/working is capped at 20 GB and saved)
+WORK = max([p for p in ('/tmp', '/kaggle/tmp', '/root') if os.path.isdir(p)], key=lambda p: shutil.disk_usage(p).free)
+free_gb = shutil.disk_usage(WORK).free / 1e9
+ram_gb = os.sysconf('SC_PAGE_SIZE') * os.sysconf('SC_PHYS_PAGES') / 1e9
+vram_gb = sum(torch.cuda.get_device_properties(i).total_memory for i in range(torch.cuda.device_count())) / 1e9
+sizes = quant_sizes(HfApi(), GGUF_REPO)
+QUANT = next((q for q in QUANTS if q in sizes and sizes[q] <= free_gb - 12 and sizes[q] <= vram_gb + ram_gb - 10), None)
+print(f'disk {WORK}: {free_gb:.0f} GB free; RAM {ram_gb:.0f} GB; GPU {vram_gb:.0f} GB -> base GGUF: {QUANT} '
+      f'({sizes.get(QUANT, 0):.1f} GB)')
+assert QUANT, 'no quantisation of the base fits this machine (disk or memory)'
+
+t = time.time()
+patterns = [f'{QUANT}/*'] if any(f.startswith(QUANT + '/') for f in HfApi().list_repo_files(GGUF_REPO)) else [f'*-{QUANT}*.gguf']
+snapshot_download(GGUF_REPO, allow_patterns=patterns, local_dir=f'{WORK}/gguf')
+MODEL = sorted(glob.glob(f'{WORK}/gguf/**/*{QUANT}*.gguf', recursive=True))[0]   # first shard: llama.cpp reads the rest
+print(f'base downloaded in {(time.time() - t) / 60:.0f} min: {MODEL}')
+
+t = time.time()
+subprocess.run(['git', 'clone', '-q', '--depth', '1', 'https://github.com/ggml-org/llama.cpp', f'{WORK}/llama.cpp'], check=True)
+subprocess.run([sys.executable, '-m', 'pip', 'install', '-q', 'gguf', 'sentencepiece', 'protobuf'], check=True)
+subprocess.run(['cmake', '-S', f'{WORK}/llama.cpp', '-B', f'{WORK}/llama.cpp/build', '-DGGML_CUDA=ON',
+                '-DCMAKE_CUDA_ARCHITECTURES=75', '-DLLAMA_CURL=OFF', '-DCMAKE_BUILD_TYPE=Release'],
+               check=True, stdout=subprocess.DEVNULL)
+subprocess.run(['cmake', '--build', f'{WORK}/llama.cpp/build', '--target', 'llama-server', '-j', str(os.cpu_count())],
+               check=True, stdout=subprocess.DEVNULL)
+SERVER_BIN = f'{WORK}/llama.cpp/build/bin/llama-server'
+print(f'llama.cpp built in {(time.time() - t) / 60:.0f} min')
+
+lora, log, code = convert(f'{WORK}/llama.cpp', ADAPTER, BASE, f'{WORK}/lora')
+assert code == 0, log[-3000:]
+print('adapter converted:', lora, f'{lora.stat().st_size / 1e6:.0f} MB')
+
+# the MoE experts of the first layers stay in CPU RAM, the rest (attention, shared expert, later experts) on the GPUs
+layers = 48
+per_layer = max((sizes[QUANT] - 5) / layers, 0.1)
+on_gpu = max(0, min(layers, int((vram_gb - 6 - 5) / per_layer)))
+N_CPU_MOE = layers - on_gpu
+cmd = [SERVER_BIN, '-m', MODEL, '--lora', str(lora), '--lora-init-without-apply', '-ngl', '999',
+       '--n-cpu-moe', str(N_CPU_MOE), '-c', '8192', '-np', '1', '--port', '8080', '-t', str(os.cpu_count()), '--jinja']
+print(' '.join(cmd))
+server = subprocess.Popen(cmd, stdout=open(f'{WORK}/server.log', 'w'), stderr=subprocess.STDOUT)
+from src.eval.run_eval_gguf import wait_ready
+t = time.time()
+try:
+    wait_ready('http://127.0.0.1:8080', timeout=2400)
+except Exception:
+    print(open(f'{WORK}/server.log').read()[-4000:])
+    raise
+print(f'llama-server ready in {(time.time() - t) / 60:.0f} min ({N_CPU_MOE} of {layers} layers keep their experts on the CPU)')"""
+
+EVAL_GGUF = """from src.common import read_jsonl
+from src.eval.run_eval import sample
+
+ALL = read_jsonl(test_file)
+def n_rows(per_bucket):
+    return len(sample(ALL, per_bucket))
+
+def run_eval(per_bucket, out):
+    cmd = [sys.executable, '-m', 'src.eval.run_eval_gguf', '--test', test_file, '--out', out,
+           '--per-bucket', str(per_bucket), '--server', 'http://127.0.0.1:8080', '--fewshot', str(FEWSHOT)]
+    if subprocess.run(cmd).returncode:
+        print(open(f'{WORK}/server.log').read()[-4000:])
+        raise RuntimeError('run_eval_gguf failed (log above)')
+
+os.makedirs('results/trial', exist_ok=True)
+run_eval(5, f'results/trial/{PROJECT}')
+trial = json.load(open(f'results/trial/{PROJECT}_timing.json'))
+left = BUDGET_MIN * 60 - (time.time() - T0)
+per_row = trial['gen_s'] / max(trial['rows'], 1)
+choice = None
+for n in CANDIDATES:
+    est = per_row * n_rows(n) * 1.15  # 15% margin
+    print(f'{n} per task -> {n_rows(n)} examples, about {est / 60:.0f} min (budget left {left / 60:.0f} min)')
+    if est <= left:
+        choice = n
+        break
+choice = choice or CANDIDATES[-1]
+print(f'\\nfull run: {choice} examples per task and split')
+t_full = time.time()
+run_eval(choice, f'results/{PROJECT}')
+eval_s = time.time() - t_full
+server.terminate()
+preds = [f'results/{PROJECT}_{m}.jsonl' for m in ('base', f'base{FEWSHOT}shot', 'adapted')]
+subprocess.run([sys.executable, '-m', 'src.eval.score', '--pred', *preds, '--out', f'results/{PROJECT}'], check=True)
+mins = round(eval_s / 60)
+meta = {'per_bucket': choice, 'batch_size': 1, 'eval_seconds': round(eval_s),
+        'eval_time': f'{mins} minutes' if mins < 90 else f'{mins // 60} h {mins % 60:02d} min',
+        'gpu': torch.cuda.get_device_name(0), 'gpu_count': torch.cuda.device_count(), 'base': BASE, 'adapter': ADAPTER,
+        'commit': COMMIT, 'examples': n_rows(choice), 'trial': trial,
+        'engine': f'llama.cpp, base quantised as {QUANT} ({GGUF_REPO}), adapter converted to GGUF (f16)'}
+json.dump(meta, open(f'results/{PROJECT}_meta.json', 'w'), indent=2)
+print(json.dumps(meta, indent=2))"""
+
+GGUF_BUDGET_MIN = 600  # setup (download, build, convert, load) takes about 45 minutes before the first answer
+
+
 SHOW = """from IPython.display import Markdown
 Markdown(open(f'results/{PROJECT}_results.md').read())"""
 
@@ -165,10 +294,18 @@ def start_batch(base: str) -> int:
 def notebook(st: dict, sha: str, budget: int) -> dict:
     repo = env("GITHUB_REPOSITORY", "ngounou-tp/nema-agro-adaptive")
     v = dict(title=st["kernel_title"], repo=repo, repo_url=f"https://github.com/{repo}", sha=sha, base=st["base"],
-             adapter=st["adapter"], project=st["project"], budget=budget, start_batch=start_batch(st["base"]))
-    cells = [md(INTRO.format(**v)), code(PARAMS.format(**v)), md("## Setup: exact commit, GPU check, test set"),
-             code(SETUP), md("## Benchmark (trial run to size the full run, then full run and scoring)"), code(EVAL),
-             md("## Results"), code(SHOW), code(SAVE)]
+             adapter=st["adapter"], project=st["project"], budget=budget, start_batch=start_batch(st["base"]),
+             gguf_repo=st.get("base_gguf_repo", ""))
+    if st.get("benchmark") == "kaggle-gguf":
+        cells = [md(INTRO_GGUF.format(**v)), code(PARAMS_GGUF.format(**v)),
+                 md("## Setup: exact commit, GPU check, test set"), code(SETUP),
+                 md("## llama.cpp: base GGUF, CUDA build, adapter conversion, server"), code(SETUP_GGUF),
+                 md("## Benchmark (trial run to size the full run, then full run and scoring)"), code(EVAL_GGUF),
+                 md("## Results"), code(SHOW), code(SAVE)]
+    else:
+        cells = [md(INTRO.format(**v)), code(PARAMS.format(**v)), md("## Setup: exact commit, GPU check, test set"),
+                 code(SETUP), md("## Benchmark (trial run to size the full run, then full run and scoring)"), code(EVAL),
+                 md("## Results"), code(SHOW), code(SAVE)]
     for i, c in enumerate(cells):  # nbformat 4.5 wants an id on every cell (Kaggle warns otherwise)
         c["id"] = f"cell-{i}"
     return {"cells": cells, "nbformat": 4, "nbformat_minor": 5,
@@ -204,6 +341,8 @@ def push():
     st = load_state()
     sha = env("GITHUB_SHA") or os.popen("git rev-parse HEAD").read().strip()
     budget = int(env("GPU_BUDGET_MIN", "180") or 180)
+    if st.get("benchmark") == "kaggle-gguf":  # downloading and building take ~45 minutes before the first answer
+        budget = max(budget, GGUF_BUDGET_MIN)
     folder = Path(tempfile.mkdtemp())
     (folder / "eval.ipynb").write_text(json.dumps(notebook(st, sha, budget), indent=1, ensure_ascii=False))
     (folder / "kernel-metadata.json").write_text(json.dumps({
@@ -243,6 +382,10 @@ HINTS = [
     ("model type", "transformers does not know this base model yet. Check base_model is the official Hub id."),
     ("not a valid model identifier", "The base model or adapter id is wrong or private."),
     ("401", "A Hugging Face repo is private or gated: the adapter must be public and the base model not gated."),
+    ("no quantisation of the base fits", "This Kaggle machine has too little disk or memory for the smallest base GGUF: "
+                                          "run again (machines differ), or add a smaller quantisation to QUANTS."),
+    ("llama-server", "llama.cpp could not load the model: read server.log above (often memory: a smaller quantisation "
+                     "or more layers with their experts on the CPU)."),
 ]
 
 
