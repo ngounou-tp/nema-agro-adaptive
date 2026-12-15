@@ -21,7 +21,7 @@ below is that release's.
 | Model (LoRA adapter) | [huggingface.co/ngounou-tp/nema-agro-lora](https://huggingface.co/ngounou-tp/nema-agro-lora) · [Kaggle](https://www.kaggle.com/models/patriciatchuinteu/nema-agro) |
 | Dataset | [huggingface.co/datasets/ngounou-tp/nema-agro-dataset](https://huggingface.co/datasets/ngounou-tp/nema-agro-dataset) · [Kaggle](https://www.kaggle.com/datasets/patriciatchuinteu/nema-agro-dataset) |
 | Benchmark notebook (public, reproducible) | [kaggle.com/code/patriciatchuinteu/nema-agro-eval](https://www.kaggle.com/code/patriciatchuinteu/nema-agro-eval) |
-| Live demo | [huggingface.co/spaces/ngounou-tp/nema-agro-demo](https://huggingface.co/spaces/ngounou-tp/nema-agro-demo) |
+| Demo (recorded benchmark answers) | [huggingface.co/spaces/ngounou-tp/nema-agro-demo](https://huggingface.co/spaces/ngounou-tp/nema-agro-demo) |
 | Demo video (3 min) | [youtu.be/1PnlMCTa_yI](https://youtu.be/1PnlMCTa_yI) |
 
 ![Benchmark results per task](assets/agro_results.png)
@@ -269,8 +269,11 @@ The **Release** workflow runs the whole release (`.github/workflows/release.yml`
 
 ## Try it
 
-**Live demo.** Open the [Space](https://huggingface.co/spaces/ngounou-tp/nema-agro-demo) and pick a task. Tick *Also
-show the base model's answer* to compare the two side by side.
+**Demo.** Open the [Space](https://huggingface.co/spaces/ngounou-tp/nema-agro-demo), pick a task and a test message.
+Llama-4-Scout (109B parameters) is too big for a free Space, so the demo does not generate: it shows the answers that
+the base model, the base model with 3 solved examples and the adapted model wrote during the Kaggle benchmark run,
+next to the expected answer, with each answer marked right or wrong by the benchmark's scorer
+(`demo/replay_app.py`, built by `automation/replay.py`). A base that fits ZeroGPU gets the live demo (`demo/app.py`).
 
 **Python (transformers + peft)**
 
@@ -373,7 +376,7 @@ python scripts/plot_results.py --project agro       # the chart at the top of th
 | --- | --- |
 | **Training run 3 (advisory data for Cameroon)** | ready: run **Train** with `stage = plan`, `advisory = generate` (free: prices the advisory requests and shows the checks), then `stage = launch`. Release follows by itself |
 | Adaption Visualize on the new data | after run 3, run Visualize on the new training dataset and replace the charts in `assets/adaption-visualize/` |
-| Live demo redeploy | the Space build fix (adapter loaded on CPU first, as ZeroGPU requires) ships with the next Release run (`stage = demo`) |
+| Demo for Llama-4-Scout | deployed by the next Release run once the Kaggle benchmark finishes: until then the Space still shows the previous (Qwen) demo |
 | Real marketplace messages | `data/seeds/manual_listings.csv` is empty; real anonymised messages would become the `test_real` split |
 | Sources of the symptom table | `source_url` and `verified_by` in `data/seeds/symptom_table.csv` are still to be filled |
 | Pidgin review | native-speaker review of `data/lexicon/pcm_review_sheet.csv` |

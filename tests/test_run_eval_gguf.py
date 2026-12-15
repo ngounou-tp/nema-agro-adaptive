@@ -41,6 +41,7 @@ class FakeLlamaServer(BaseHTTPRequestHandler):
 
 class RunEvalGgufTests(unittest.TestCase):
     def test_three_runs_from_one_server(self):
+        SEEN.clear()
         server = HTTPServer(("127.0.0.1", 0), FakeLlamaServer)
         threading.Thread(target=server.serve_forever, daemon=True).start()
         url = f"http://127.0.0.1:{server.server_port}"
@@ -65,6 +66,64 @@ class RunEvalGgufTests(unittest.TestCase):
         self.assertEqual(scales.count([{"id": 0, "scale": 1.0}]), 2)  # adapted: adapter on
         self.assertTrue(all(b["temperature"] == 0 for b in SEEN))
         self.assertTrue(any("Example 1:" in b["messages"][0]["content"] for b in SEEN if b["lora"][0]["scale"] == 0.0))
+
+
+class SlowServer(FakeLlamaServer):
+    DELAY = 0.2
+
+    def do_POST(self):
+        import time
+        time.sleep(self.DELAY)
+        super().do_POST()
+
+
+def write_set(d, tasks, n):
+    rows = [{"id": f"{t}{i}", "task": t, "split": "test_id", "lang": "en", "context": "",
+             "prompt": f"Task: {t}. Q{i}", "completion": json.dumps({"total_price": i})}
+            for t in tasks for i in range(n)]
+    test, train = Path(d) / "test.jsonl", Path(d) / "train.jsonl"
+    test.write_text("\n".join(json.dumps(r) for r in rows), encoding="utf-8")
+    train.write_text("\n".join(json.dumps({**r, "id": f"x{r['id']}"}) for r in rows), encoding="utf-8")
+    return test, train
+
+
+class DeadlineTests(unittest.TestCase):
+    """At ~1 token/s on Kaggle's T4s, the run stops at a deadline instead of being sized by a trial run: every row
+    goes through the three systems before the next row, so the three files always hold the same examples."""
+
+    def test_rows_alternate_between_tasks(self):
+        rows = [{"task": t, "split": "s", "id": f"{t}{i}"} for t in ("a", "b") for i in range(3)]
+        self.assertEqual([r["task"] for r in run_eval_gguf.interleave(rows)], ["a", "b", "a", "b", "a", "b"])
+
+    def test_the_run_stops_at_the_deadline_with_the_same_rows_in_every_file(self):
+        import time
+        server = HTTPServer(("127.0.0.1", 0), SlowServer)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        url = f"http://127.0.0.1:{server.server_port}"
+        with tempfile.TemporaryDirectory() as d:
+            test, train = write_set(d, ["agro_unit_price"], 5)
+            # one row = 3 requests of 0.2 s; the second row would end after the deadline
+            run_eval_gguf.main(["--test", str(test), "--train", str(train), "--out", f"{d}/agro", "--per-bucket", "5",
+                                "--server", url, "--deadline", str(time.time() + 0.9)])
+            files = {m: [json.loads(l)["id"] for l in open(f"{d}/agro_{m}.jsonl", encoding="utf-8")]
+                     for m in ("base", "base3shot", "adapted")}
+            timing = json.loads(Path(f"{d}/agro_timing.json").read_text())
+        server.shutdown()
+        self.assertEqual(len(files["base"]), 1)
+        self.assertTrue(files["base"] == files["base3shot"] == files["adapted"])
+        self.assertTrue(timing["stopped_at_deadline"])
+        self.assertEqual((timing["rows"], timing["planned_rows"], timing["per_bucket"]), (1, 5, 1))
+
+    def test_a_slow_answer_is_not_asked_again(self):
+        from unittest import mock
+        calls = []
+
+        def slow(*a, **k):
+            calls.append(1)
+            raise TimeoutError("timed out")
+        with mock.patch("urllib.request.urlopen", slow), self.assertRaises(TimeoutError):
+            run_eval_gguf.ask("http://x", "hi", 10, 1.0)
+        self.assertEqual(len(calls), 1)
 
 
 class PlanOffloadTests(unittest.TestCase):

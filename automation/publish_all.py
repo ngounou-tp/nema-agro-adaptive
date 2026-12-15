@@ -250,7 +250,7 @@ def main():
              "If you have read the review and still want to publish, run again with **force_publish** ticked.")
 
     hf_model, hf_data = publish_hf(p, cfg, rel, token)
-    if env("BENCHMARK", "kaggle") != "kaggle":
+    if not env("BENCHMARK", "kaggle").startswith("kaggle"):  # kaggle-gguf: the demo job deploys the replay demo
         pause_space(p, cfg, token)
     a = kaggle_api()
     kg_data = publish_kaggle_dataset(a, p, cfg, rel)

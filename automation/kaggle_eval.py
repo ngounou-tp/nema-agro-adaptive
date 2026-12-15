@@ -143,26 +143,30 @@ INTRO_GGUF = """# {title}: benchmark (base vs base + 3 examples vs adapted), on 
 Started automatically by the GitHub workflow `release.yml` of [{repo}]({repo_url}) at commit `{sha}`.
 The base `{base}` (109B parameters) does not fit two 16 GB T4s in PyTorch, so this notebook runs it with
 [llama.cpp](https://github.com/ggml-org/llama.cpp): a quantised GGUF of the base from [`{gguf_repo}`](https://huggingface.co/{gguf_repo})
-(the largest that fits this machine's disk and memory, chosen below), split between the two GPUs and the CPU, and the
+(UD-Q2_K_XL when it fits: the smaller the file, the fewer experts run on the slow CPU), split between the two GPUs and the CPU, and the
 LoRA adapter [`{adapter}`](https://huggingface.co/{adapter}) converted to llama.cpp's format. The adapter is switched per
 request, so the three systems are the same weights:
 
 * **Base**: adapter off · **Base 3-shot**: adapter off, 3 solved training examples in the prompt · **Adapted**: adapter on
 
 Same frozen test set, sample, prompts (the GGUF's chat template), greedy decoding and scorer as the PyTorch notebook.
-A 5-examples-per-task trial run times the machine first; the full run uses the largest size that fits the budget.
+Each test example goes through the three systems before the next one, taking the tasks in turn, until the time budget
+runs out: the three systems always answer the same examples, and the number done is in the results.
 The scores are those of the quantised base with the adapter: the quantisation is named in the results."""
 
 PARAMS_GGUF = """PROJECT = {project!r}
 BASE = {base!r}
 ADAPTER = {adapter!r}
 GGUF_REPO = {gguf_repo!r}
-# largest first: the first one that fits the free disk and GPU + CPU memory is used
-QUANTS = ('UD-Q3_K_XL', 'Q3_K_S', 'UD-IQ3_XXS', 'UD-Q2_K_XL', 'Q2_K_L', 'Q2_K', 'UD-IQ2_M', 'UD-IQ2_XXS', 'UD-IQ1_M', 'UD-IQ1_S')
+# in order of preference, the first that fits the free disk and GPU + CPU memory is used. UD-Q2_K_XL (42 GB) first:
+# measured with UD-Q3_K_XL (49 GB), half the experts ran on Kaggle's 4 CPU threads at 1.3 tokens/s; every GB less
+# is a GB more on the GPUs
+QUANTS = ('UD-Q2_K_XL', 'Q2_K_L', 'Q2_K', 'UD-IQ2_M', 'UD-IQ2_XXS', 'UD-IQ1_M', 'UD-IQ1_S')
 REPO = {repo_url!r}
 COMMIT = {sha!r}
 BUDGET_MIN = {budget}          # minutes this notebook may use in total (Kaggle stops a notebook after 12 hours)
-CANDIDATES = (15, 10, 5)       # examples per (task, split), largest that fits the budget
+MAX_PER_BUCKET = 15            # at most this many examples per (task, split); the deadline decides how many are done
+SCORING_MIN = 15               # kept at the end for scoring and saving
 FEWSHOT = 3"""
 
 SETUP_GGUF = """import glob, torch
@@ -219,45 +223,27 @@ server, N_CPU_MOE, SPLIT = start_server(cmd, exp, rest, other, gpu_bytes, f'{WOR
 print(f'llama-server ready in {(time.time() - t) / 60:.0f} min ({N_CPU_MOE} of {len(exp)} layers keep their experts '
       f'on the CPU; layers per GPU {SPLIT})')"""
 
-EVAL_GGUF = """from src.common import read_jsonl
-from src.eval.run_eval import sample
-
-ALL = read_jsonl(test_file)
-def n_rows(per_bucket):
-    return len(sample(ALL, per_bucket))
-
-def run_eval(per_bucket, out):
-    cmd = [sys.executable, '-m', 'src.eval.run_eval_gguf', '--test', test_file, '--out', out,
-           '--per-bucket', str(per_bucket), '--server', 'http://127.0.0.1:8080', '--fewshot', str(FEWSHOT)]
-    if subprocess.run(cmd).returncode:
-        print(open(f'{WORK}/server.log').read()[-4000:])
-        raise RuntimeError('run_eval_gguf failed (log above)')
-
-os.makedirs('results/trial', exist_ok=True)
-run_eval(5, f'results/trial/{PROJECT}')
-trial = json.load(open(f'results/trial/{PROJECT}_timing.json'))
-left = BUDGET_MIN * 60 - (time.time() - T0)
-per_row = trial['gen_s'] / max(trial['rows'], 1)
-choice = None
-for n in CANDIDATES:
-    est = per_row * n_rows(n) * 1.15  # 15% margin
-    print(f'{n} per task -> {n_rows(n)} examples, about {est / 60:.0f} min (budget left {left / 60:.0f} min)')
-    if est <= left:
-        choice = n
-        break
-choice = choice or CANDIDATES[-1]
-print(f'\\nfull run: {choice} examples per task and split')
+EVAL_GGUF = """DEADLINE = T0 + (BUDGET_MIN - SCORING_MIN) * 60
+print(f'{(DEADLINE - time.time()) / 60:.0f} minutes left for answers')
+cmd = [sys.executable, '-m', 'src.eval.run_eval_gguf', '--test', test_file, '--out', f'results/{PROJECT}',
+       '--per-bucket', str(MAX_PER_BUCKET), '--server', 'http://127.0.0.1:8080', '--fewshot', str(FEWSHOT),
+       '--deadline', str(DEADLINE)]
 t_full = time.time()
-run_eval(choice, f'results/{PROJECT}')
+if subprocess.run(cmd).returncode:
+    print(open(f'{WORK}/server.log').read()[-4000:])
+    raise RuntimeError('run_eval_gguf failed (log above)')
 eval_s = time.time() - t_full
 server.terminate()
+timing = json.load(open(f'results/{PROJECT}_timing.json'))
+assert timing['rows'], 'no example finished before the deadline: raise GPU_BUDGET_MIN or use a smaller quantisation'
 preds = [f'results/{PROJECT}_{m}.jsonl' for m in ('base', f'base{FEWSHOT}shot', 'adapted')]
 subprocess.run([sys.executable, '-m', 'src.eval.score', '--pred', *preds, '--out', f'results/{PROJECT}'], check=True)
 mins = round(eval_s / 60)
-meta = {'per_bucket': choice, 'batch_size': 1, 'eval_seconds': round(eval_s),
+meta = {'per_bucket': timing['per_bucket'], 'batch_size': 1, 'eval_seconds': round(eval_s),
         'eval_time': f'{mins} minutes' if mins < 90 else f'{mins // 60} h {mins % 60:02d} min',
         'gpu': torch.cuda.get_device_name(0), 'gpu_count': torch.cuda.device_count(), 'base': BASE, 'adapter': ADAPTER,
-        'commit': COMMIT, 'examples': n_rows(choice), 'trial': trial,
+        'commit': COMMIT, 'examples': timing['rows'], 'planned_examples': timing['planned_rows'],
+        'stopped_at_deadline': timing['stopped_at_deadline'], 'trial': {}, 'quant': QUANT,
         'engine': f'llama.cpp, base quantised as {QUANT} ({GGUF_REPO}), adapter converted to GGUF (f16)'}
 json.dump(meta, open(f'results/{PROJECT}_meta.json', 'w'), indent=2)
 print(json.dumps(meta, indent=2))"""
@@ -299,7 +285,7 @@ def notebook(st: dict, sha: str, budget: int) -> dict:
         cells = [md(INTRO_GGUF.format(**v)), code(PARAMS_GGUF.format(**v)),
                  md("## Setup: exact commit, GPU check, test set"), code(SETUP),
                  md("## llama.cpp: base GGUF, CUDA build, adapter conversion, server"), code(SETUP_GGUF),
-                 md("## Benchmark (trial run to size the full run, then full run and scoring)"), code(EVAL_GGUF),
+                 md("## Benchmark (until the time budget runs out), then scoring"), code(EVAL_GGUF),
                  md("## Results"), code(SHOW), code(SAVE)]
     else:
         cells = [md(INTRO.format(**v)), code(PARAMS.format(**v)), md("## Setup: exact commit, GPU check, test set"),

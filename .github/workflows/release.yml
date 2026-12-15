@@ -185,6 +185,9 @@ jobs:
       - name: Download the benchmark results from Kaggle
         if: startsWith(needs.plan.outputs.benchmark, 'kaggle')
         run: python -m automation.kaggle_eval fetch
+      - name: Demo file from the recorded benchmark answers (a base too big for a free Space)
+        if: needs.plan.outputs.benchmark == 'kaggle-gguf'
+        run: python -m automation.replay
       - name: Benchmark through Adaption's inference API (a model too big for the free T4)
         if: needs.plan.outputs.benchmark == 'adaption'
         run: python -m automation.hosted_eval
@@ -221,9 +224,10 @@ jobs:
           exit 1
 
   demo:
-    name: Live demo (Hugging Face Space)
+    # kaggle: live demo on ZeroGPU; kaggle-gguf: the recorded benchmark answers on the free CPU (results/<p>_replay.json)
+    name: Demo (Hugging Face Space)
     needs: [plan, publish]
-    if: ${{ !cancelled() && needs.plan.outputs.benchmark == 'kaggle' && (needs.publish.result == 'success' || inputs.stage == 'demo') }}
+    if: ${{ !cancelled() && startsWith(needs.plan.outputs.benchmark, 'kaggle') && (needs.publish.result == 'success' || inputs.stage == 'demo') }}
     runs-on: ubuntu-latest
     timeout-minutes: 75
     steps:
@@ -236,7 +240,7 @@ jobs:
           python -m playwright install --with-deps chromium > /dev/null
       - run: bash scripts/build_all.sh
       - run: python -m automation.resolve
-      - name: Hugging Face Space (ZeroGPU), smoke test, screenshot
+      - name: Hugging Face Space, smoke test, screenshot
         continue-on-error: true
         run: python -m automation.space
       - name: Save in the repo

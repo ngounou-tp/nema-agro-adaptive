@@ -72,6 +72,11 @@ class GgufPathTests(unittest.TestCase):
         for part in ("GGUF_REPO = 'unsloth/Llama-4-Scout-17B-16E-Instruct-GGUF'", "--lora-init-without-apply",
                      "src.eval.run_eval_gguf", "src.eval.score", "'engine':", "COMMIT = 'abc123'"):
             self.assertIn(part, text)
+        # no trial run (at ~1 token/s it alone took hours): one run that stops at the notebook's deadline
+        self.assertIn("'--deadline'", text)
+        self.assertNotIn("results/trial", text)
+        # the fastest good quantisation first: fewer experts left on the CPU
+        self.assertIn("QUANTS = ('UD-Q2_K_XL'", text)
         for c in nb["cells"]:  # every code cell compiles (the notebook is generated as text)
             if c["cell_type"] == "code":
                 compile(c["source"], "cell", "exec")
