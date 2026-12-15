@@ -204,23 +204,20 @@ lora, log, code = convert(f'{WORK}/llama.cpp', ADAPTER, BASE, f'{WORK}/lora')
 assert code == 0, log[-3000:]
 print('adapter converted:', lora, f'{lora.stat().st_size / 1e6:.0f} MB')
 
-# the MoE experts of the first layers stay in CPU RAM, the rest (attention, shared expert, later experts) on the GPUs
-layers = 48
-per_layer = max((sizes[QUANT] - 5) / layers, 0.1)
-on_gpu = max(0, min(layers, int((vram_gb - 6 - 5) / per_layer)))
-N_CPU_MOE = layers - on_gpu
-cmd = [SERVER_BIN, '-m', MODEL, '--lora', str(lora), '--lora-init-without-apply', '-ngl', '999',
-       '--n-cpu-moe', str(N_CPU_MOE), '-c', '8192', '-np', '1', '--port', '8080', '-t', str(os.cpu_count()), '--jinja']
-print(' '.join(cmd))
-server = subprocess.Popen(cmd, stdout=open(f'{WORK}/server.log', 'w'), stderr=subprocess.STDOUT)
-from src.eval.run_eval_gguf import wait_ready
+# placement from the real tensor sizes: the MoE experts of the first layers stay in CPU RAM, everything else on the
+# two GPUs, split by bytes so neither T4 overflows; retried with more on the CPU if a GPU still runs out of memory
+from src.eval.run_eval_gguf import layer_bytes, start_server
+shards = sorted(glob.glob(f'{WORK}/gguf/**/*{QUANT}*.gguf', recursive=True))
+exp, rest, other = layer_bytes(shards)
+gpu_bytes = [torch.cuda.get_device_properties(i).total_memory for i in range(torch.cuda.device_count())]
+print(f'{len(exp)} layers: experts {sum(exp) / 1e9:.1f} GB, rest {sum(rest) / 1e9:.1f} GB, head {other / 1e9:.1f} GB; '
+      f'GPUs {[round(b / 1e9, 1) for b in gpu_bytes]} GB')
+cmd = [SERVER_BIN, '-m', MODEL, '--lora', str(lora), '--lora-init-without-apply', '-c', '8192', '-np', '1',
+       '--port', '8080', '-t', str(os.cpu_count()), '--jinja']
 t = time.time()
-try:
-    wait_ready('http://127.0.0.1:8080', timeout=2400)
-except Exception:
-    print(open(f'{WORK}/server.log').read()[-4000:])
-    raise
-print(f'llama-server ready in {(time.time() - t) / 60:.0f} min ({N_CPU_MOE} of {layers} layers keep their experts on the CPU)')"""
+server, N_CPU_MOE, SPLIT = start_server(cmd, exp, rest, other, gpu_bytes, f'{WORK}/server.log')
+print(f'llama-server ready in {(time.time() - t) / 60:.0f} min ({N_CPU_MOE} of {len(exp)} layers keep their experts '
+      f'on the CPU; layers per GPU {SPLIT})')"""
 
 EVAL_GGUF = """from src.common import read_jsonl
 from src.eval.run_eval import sample

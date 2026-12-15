@@ -44,10 +44,80 @@ def ask(server: str, text: str, max_tokens: int, scale: float, timeout: float = 
     return ""
 
 
-def wait_ready(server: str, timeout: float = 3600) -> None:
-    """llama-server answers /health with 200 once the model is loaded (503 while loading)."""
+def layer_bytes(paths: list[str]) -> tuple[list[int], list[int], int]:
+    """From the GGUF file(s): per layer, the bytes of its routed experts (*_exps) and of everything else, and the
+    bytes outside the layers that go on the GPU (the output head; token_embd stays on the CPU)."""
+    import re
+    from gguf import GGUFReader
+    exp, rest, other = {}, {}, 0
+    for path in paths:
+        for t in GGUFReader(path).tensors:
+            m = re.match(r"blk\.(\d+)\.", t.name)
+            if not m:
+                other += 0 if t.name.startswith("token_embd") else int(t.n_bytes)
+                continue
+            i = int(m.group(1))
+            target = exp if "_exps" in t.name else rest
+            target[i] = target.get(i, 0) + int(t.n_bytes)
+    n = max(list(exp) + list(rest)) + 1
+    return [exp.get(i, 0) for i in range(n)], [rest.get(i, 0) for i in range(n)], other
+
+
+def plan_offload(exp: list[int], rest: list[int], other: int, budgets: list[float]) -> tuple[int, list[int]]:
+    """(n_cpu_moe, layers per GPU) with the fewest layers whose experts stay on the CPU (fastest) such that every
+    GPU holds at most its budget in bytes. llama.cpp keeps the experts of the FIRST n_cpu_moe layers on the CPU and
+    gives each GPU a consecutive block of layers (-ts), the last GPU also the output head: so the split is chosen by
+    bytes, not by layer count (an even split put all the heavy layers on the second T4: out of memory)."""
+    n_layers = len(exp)
+    for n_cpu in range(n_layers + 1):
+        cost = [rest[i] + (exp[i] if i >= n_cpu else 0) for i in range(n_layers)]
+        split, start, ok = [], 0, True
+        for g, budget in enumerate(budgets):
+            last = g == len(budgets) - 1
+            used, end = (other if last else 0), start
+            while end < n_layers and used + cost[end] <= budget:
+                used += cost[end]
+                end += 1
+            if last and end < n_layers:
+                ok = False
+                break
+            split.append(end - start)
+            start = end
+        if ok and start == n_layers:
+            return n_cpu, split
+    return n_layers, [n_layers // len(budgets)] * len(budgets)
+
+
+def start_server(cmd_base: list[str], exp, rest, other, gpu_bytes: list[float], log: str,
+                 url: str = "http://127.0.0.1:8080", margin_gb: float = 3.0, tries: int = 4):
+    """Start llama-server with the offload plan; if it dies (out of memory), plan again with a larger margin. Returns
+    (process, n_cpu_moe, split). Stops waiting as soon as the process exits, instead of waiting for a timeout."""
+    import subprocess
+    for attempt in range(tries):
+        budgets = [b - (margin_gb + 1.5 * attempt) * 1e9 for b in gpu_bytes]
+        n_cpu, split = plan_offload(exp, rest, other, budgets)
+        cmd = cmd_base + ["-ngl", "999", "--n-cpu-moe", str(n_cpu), "-ts", ",".join(map(str, split))]
+        print(f"attempt {attempt + 1}: experts of {n_cpu} of {len(exp)} layers on the CPU; layers per GPU {split}",
+              flush=True)
+        proc = subprocess.Popen(cmd, stdout=open(log, "w"), stderr=subprocess.STDOUT)
+        try:
+            wait_ready(url, timeout=3600, proc=proc)
+            return proc, n_cpu, split
+        except RuntimeError:
+            tail = open(log, errors="replace").read()[-3000:]
+            print(tail, flush=True)
+            if "out of memory" not in tail and "unable to allocate" not in tail:
+                raise
+    raise RuntimeError("llama-server ran out of GPU memory with every offload plan tried")
+
+
+def wait_ready(server: str, timeout: float = 3600, proc=None) -> None:
+    """llama-server answers /health with 200 once the model is loaded (503 while loading). RuntimeError as soon as
+    `proc` (the server process) exits."""
     t0 = time.time()
     while time.time() - t0 < timeout:
+        if proc is not None and proc.poll() is not None:
+            raise RuntimeError(f"llama-server exited with code {proc.returncode} while loading")
         try:
             with urllib.request.urlopen(f"{server}/health", timeout=10) as r:
                 if r.status == 200:

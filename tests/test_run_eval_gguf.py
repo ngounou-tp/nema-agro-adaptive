@@ -67,5 +67,33 @@ class RunEvalGgufTests(unittest.TestCase):
         self.assertTrue(any("Example 1:" in b["messages"][0]["content"] for b in SEEN if b["lora"][0]["scale"] == 0.0))
 
 
+class PlanOffloadTests(unittest.TestCase):
+    GB = 1e9
+
+    def test_the_split_balances_bytes_and_respects_every_gpu(self):
+        # 48 layers like Llama-4-Scout UD-Q3_K_XL: ~0.9 GB of experts and ~0.1 GB of the rest per layer
+        exp, rest, other = [0.9 * self.GB] * 48, [0.1 * self.GB] * 48, 0.4 * self.GB
+        budgets = [12 * self.GB, 12 * self.GB]
+        n_cpu, split = run_eval_gguf.plan_offload(exp, rest, other, budgets)
+        self.assertEqual(sum(split), 48)
+        cost = [rest[i] + (exp[i] if i >= n_cpu else 0) for i in range(48)]
+        gpu0, gpu1 = sum(cost[:split[0]]), sum(cost[split[0]:]) + other
+        self.assertLessEqual(max(gpu0, gpu1), 12 * self.GB)
+        # the run that failed: experts of the first 27 layers on the CPU, layers split evenly -> GPU 1 overflowed
+        bad1 = sum(rest[i] + (exp[i] if i >= 27 else 0) for i in range(24, 48)) + other
+        self.assertGreater(bad1, 15 * self.GB)
+        # and the plan keeps as many experts on the GPUs as fit (fewest on the CPU)
+        n_more, _ = run_eval_gguf.plan_offload(exp, rest, other, [13 * self.GB, 13 * self.GB])
+        self.assertLessEqual(n_more, n_cpu)
+
+    def test_a_server_that_dies_is_seen_at_once(self):
+        import sys
+        import subprocess
+        proc = subprocess.Popen([sys.executable, "-c", "pass"])
+        proc.wait()
+        with self.assertRaises(RuntimeError):
+            run_eval_gguf.wait_ready("http://127.0.0.1:9", timeout=60, proc=proc)
+
+
 if __name__ == "__main__":
     unittest.main()
