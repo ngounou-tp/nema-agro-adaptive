@@ -19,18 +19,48 @@ from pathlib import Path
 from automation.common import NAMES, ROOT, env, fail, gh_summary, load_cfg, load_state, project
 
 KAGGLE_MODEL_LICENCE = {"apache-2.0": "Apache 2.0", "mit": "MIT"}
+OTHER_LICENCE = "Other (specified in description)"
+# the names Kaggle Models accepts from a user (github.com/Kaggle/kaggle-cli docs/models_metadata.md, plus the "Other"
+# that community Llama fine-tunes use); anything else is refused with "Specify an existing license". The "Llama N
+# Community License" names exist only on Meta's own pages.
+KAGGLE_LICENCES = {
+    "Apache 2.0", "Attribution 3.0 IGO (CC BY 3.0 IGO)", "Attribution 3.0 Unported (CC BY 3.0)",
+    "Attribution 4.0 International (CC BY 4.0)", "Attribution-NoDerivatives 4.0 International (CC BY-ND 4.0)",
+    "Attribution-NonCommercial 4.0 International (CC BY-NC 4.0)",
+    "Attribution-NonCommercial-NoDerivatives 4.0 International (CC BY-NC-ND 4.0)",
+    "Attribution-NonCommercial-ShareAlike 3.0 IGO (CC BY-NC-SA 3.0 IGO)", "BSD-3-Clause", "CC BY-NC-SA 4.0",
+    "CC BY-SA 3.0", "CC BY-SA 4.0", "CC0: Public Domain", "Community Data License Agreement - Permissive - Version 1.0",
+    "Community Data License Agreement - Sharing - Version 1.0", "GNU Affero General Public License 3.0",
+    "GNU Free Documentation License 1.3", "GNU Lesser General Public License 3.0", "GPL 2", "GPL 3", "MIT",
+    "ODC Attribution License (ODC-By)", "ODC Public Domain Dedication and Licence (PDDL)", OTHER_LICENCE}
 
 
 def kaggle_model_licence(cfg: dict) -> str:
     """Translate the Hugging Face-style SPDX id to Kaggle Models' display name. A licence without a Kaggle name
-    (license: other, e.g. Llama 4) needs `kaggle_license` in the config: it is never published as Apache 2.0."""
+    (license: other, e.g. Llama 4) needs `kaggle_license` in the config: it is never published as Apache 2.0.
+    Checked before anything is published (a refused name used to fail after Hugging Face was updated)."""
     if cfg.get("kaggle_license"):
+        if cfg["kaggle_license"] not in KAGGLE_LICENCES:
+            fail(f"Kaggle Models does not accept the licence name `{cfg['kaggle_license']}` (configs/project_<p>.json "
+                 f"`kaggle_license`). Use one of its names, or `{OTHER_LICENCE}` with `license_title` and "
+                 "`license_link` set: the description then states the licence.")
         return cfg["kaggle_license"]
     lic = str(cfg.get("license", "")).lower()
     if lic not in KAGGLE_MODEL_LICENCE:
         fail(f"The model licence `{lic}` has no Kaggle name: set `kaggle_license` in configs/project_<p>.json "
-             "(as Kaggle lists it).")
+             f"(as Kaggle lists it, or `{OTHER_LICENCE}`).")
     return KAGGLE_MODEL_LICENCE[lic]
+
+
+def model_description(card: str, cfg: dict) -> str:
+    """The Kaggle model description: the card, headed by the real licence when Kaggle only shows "Other"."""
+    text = body(card)
+    if kaggle_model_licence(cfg) != OTHER_LICENCE:
+        return text
+    title = cfg.get("license_title") or cfg.get("license_name") or "see the model card"
+    link = f" ({cfg['license_link']})" if cfg.get("license_link") else ""
+    note = cfg.get("license_notice", "")
+    return f"## Licence\n\n**{title}**{link}. {note}".rstrip() + f"\n\n{text}"
 
 
 def body(card: str) -> str:
@@ -191,7 +221,8 @@ def publish_kaggle_model(a, p, cfg, rel, token):
     (mfolder / "model-metadata.json").write_text(json.dumps({
         "ownerSlug": owner, "slug": slug, "title": cfg.get("model_name") or f"{names['title']} LoRA", "subtitle": fit(cfg["one_line"], 20, 80),
         # Kaggle validates the parent model's license separately from its variation.
-        "licenseName": licence, "isPrivate": False, "description": body(card)}, indent=2, ensure_ascii=False))
+        "licenseName": licence, "isPrivate": False, "description": model_description(card, cfg)}, indent=2,
+        ensure_ascii=False))
     if exists(lambda: a.model_get(f"{owner}/{slug}")):
         check_resp(a.model_update(str(mfolder)), "model update")
     else:
@@ -206,7 +237,9 @@ def publish_kaggle_model(a, p, cfg, rel, token):
     usage = card.split("## How to use", 1)[1].split("\n## ", 1)[0].strip() if "## How to use" in card else ""
     (ifolder / "model-instance-metadata.json").write_text(json.dumps({
         "ownerSlug": owner, "modelSlug": slug, "instanceSlug": instance, "framework": framework,
-        "overview": f"LoRA adapter for {cfg['base_model']}. {cfg['one_line']}", "usage": usage,
+        "overview": f"LoRA adapter for {cfg['base_model']}. {cfg['one_line']}"
+                    + (f" Licence: {cfg.get('license_title', '')} {cfg.get('license_link', '')}".rstrip()
+                       if licence == OTHER_LICENCE else ""), "usage": usage,
         "licenseName": licence, "fineTunable": True,
         "trainingData": [f"https://www.kaggle.com/datasets/{cfg['kaggle_dataset_handle']}"],
         "modelInstanceType": "ExternalVariant", "externalBaseModelUrl": f"https://huggingface.co/{cfg['base_model']}"},
@@ -248,6 +281,7 @@ def main():
     if not review["gate_passed"] and env("FORCE_PUBLISH") != "true":
         fail("The automatic benchmark checks did not pass (see results/" + p + "_review.md), so nothing was published. "
              "If you have read the review and still want to publish, run again with **force_publish** ticked.")
+    kaggle_model_licence(cfg)  # a licence name Kaggle refuses stops here, before any page is changed
 
     hf_model, hf_data = publish_hf(p, cfg, rel, token)
     if not env("BENCHMARK", "kaggle").startswith("kaggle"):  # kaggle-gguf: the demo job deploys the replay demo

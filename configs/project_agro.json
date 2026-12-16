@@ -156,7 +156,9 @@
   },
   "license_name": "llama4",
   "license_link": "https://github.com/meta-llama/llama-models/blob/main/models/llama4/LICENSE",
-  "kaggle_license": "Llama 4",
+  "kaggle_license": "Other (specified in description)",
+  "license_title": "Llama 4 Community License Agreement",
+  "license_notice": "Built with Llama. Llama 4 is licensed under the Llama 4 Community License, Copyright © Meta Platforms, Inc. All Rights Reserved.",
   "hosted_model": "adaption_llama_4_scout_17b_16_nema_agro_train_3378a55d_a9a15ca5",
   "hosted_base_model": ""
 }

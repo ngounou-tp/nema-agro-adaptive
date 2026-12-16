@@ -140,9 +140,27 @@ class NothingFromThePreviousReleaseTests(unittest.TestCase):
 class LicenceTests(unittest.TestCase):
     def test_a_licence_kaggle_does_not_name_is_never_published_as_apache(self):
         self.assertEqual(publish_all.kaggle_model_licence({"license": "apache-2.0"}), "Apache 2.0")
-        self.assertEqual(publish_all.kaggle_model_licence({"license": "other", "kaggle_license": "Llama 4"}), "Llama 4")
+        other = "Other (specified in description)"
+        self.assertEqual(publish_all.kaggle_model_licence({"license": "other", "kaggle_license": other}), other)
         with mock.patch.dict(os.environ, {"GITHUB_STEP_SUMMARY": ""}), self.assertRaises(SystemExit):
             publish_all.kaggle_model_licence({"license": "other"})
+
+    def test_a_name_kaggle_does_not_list_stops_before_anything_is_published(self):
+        # Kaggle answered "Specify an existing license" to "Llama 4", after Hugging Face was already updated
+        with mock.patch.dict(os.environ, {"GITHUB_STEP_SUMMARY": ""}), self.assertRaises(SystemExit):
+            publish_all.kaggle_model_licence({"license": "other", "kaggle_license": "Llama 4"})
+
+    def test_the_kaggle_description_states_the_real_licence(self):
+        cfg = json.loads((Path(__file__).parents[1] / "configs" / "project_agro.json").read_text(encoding="utf-8"))
+        self.assertEqual(publish_all.kaggle_model_licence(cfg), "Other (specified in description)")
+        text = publish_all.model_description("---\nlicense: other\n---\n# Card\n", cfg)
+        self.assertTrue(text.startswith("## Licence\n"))
+        self.assertIn("Llama 4 Community License", text)
+        self.assertIn(cfg["license_link"], text)
+        self.assertIn("Built with Llama", text)
+        self.assertTrue(text.endswith("# Card"))
+        # a licence Kaggle names needs no extra section
+        self.assertEqual(publish_all.model_description("# Card", {"license": "apache-2.0"}), "# Card")
 
 
 class HostedEvalTests(unittest.TestCase):
