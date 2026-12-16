@@ -1,13 +1,7 @@
 {
   "space": "https://huggingface.co/spaces/ngounou-tp/nema-agro-demo",
   "app_url": "https://ngounou-tp-nema-agro-demo.hf.space",
-  "stage": "RUNNING",
-  "zerogpu": true,
-  "smoke_test": {
-    "task": "agro_listing_extract",
-    "input": "Message date: 2026-10-23\nMessage: Qui veut du taro? 30 sacs de 100 kg frais a Tchollire, prix 855 mille pour l'ensemble. Dispo demain.",
-    "adapted": "{\n  \"available_from\": \"2026-10-24\",\n  \"contact\": null,\n  \"currency\": \"XAF\",\n  \"intent\": \"sell\",\n  \"location\": \"Tcholliré\",\n  \"price\": 855000,\n  \"price_basis\": \"total\",\n  \"product\": \"taro\",\n  \"quality\": \"fresh\",\n  \"quantity\": 30,\n  \"quantity_kg\": 3000,\n  \"unit\": \"bag_100kg\"\n}",
-    "base": "{\n  \"intent\": \"sell\",\n  \"product\": \"taro\",\n  \"quantity\": 30,\n  \"unit\": \"bag_100kg\",\n  \"quantity_kg\": 3000,\n  \"price\": 855000,\n  \"price_basis\": \"total\",\n  \"currency\": \"mille\",\n  \"location\": \"Tchollire\",\n  \"available_from\": \"2026-10-24\",\n  \"quality\": \"frais\",\n  \"contact\": null\n}"
-  },
-  "screenshot": "assets/demo.png"
+  "stage": "RUNTIME_ERROR",
+  "kind": "replay of the benchmark answers",
+  "hardware_ok": false
 }
