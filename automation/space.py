@@ -84,8 +84,11 @@ def deploy(api, space_id, cfg, st, p="agro"):
         print(f"could not create with {hardware} directly:", e)
         api.create_repo(space_id, repo_type="space", space_sdk="gradio", exist_ok=True, private=False)
     try:
-        current = str(api.get_space_runtime(space_id).hardware or "").lower()
-        if current not in ((hardware,) if replay else ("zero-a10g", "zerogpu")):
+        runtime = api.get_space_runtime(space_id)
+        current = str(runtime.hardware or runtime.requested_hardware or "").lower()
+        # the replay app runs on either; a free account cannot move a ZeroGPU Space to the CPU (402)
+        ok = ("cpu-basic", "zero-a10g", "zerogpu") if replay else ("zero-a10g", "zerogpu")
+        if current not in ok:
             api.request_space_hardware(space_id, hardware)
     except Exception as e:
         hardware_ok = False

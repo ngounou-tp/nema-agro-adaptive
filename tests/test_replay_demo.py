@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import unittest
+import unittest.mock
 
 from automation import replay, space
 from demo import replay_app
@@ -55,6 +56,22 @@ class ReplayTests(unittest.TestCase):
         self.assertEqual(rest[1], "**Base model**: wrong")
         self.assertEqual(rest[5], "**Adapted (NEMA-Agro LoRA)**: right")
         self.assertIn("**Adapted (NEMA-Agro LoRA)** 100%", replay_app.tally(data, "agro_unit_price"))
+
+
+class ZeroGpuTests(unittest.TestCase):
+    def test_the_app_registers_one_gpu_function_on_zerogpu(self):
+        # the first replay deploy stopped with a runtime error: ZeroGPU needs a @spaces.GPU function at startup
+        import importlib
+        import sys
+        import types
+        registered = []
+        fake = types.ModuleType("spaces")
+        fake.GPU = lambda **kw: (lambda f: registered.append(f.__name__) or f)
+        with unittest.mock.patch.dict(sys.modules, {"spaces": fake}):
+            app = importlib.reload(replay_app)
+        importlib.reload(replay_app)  # back to the local (no spaces) module
+        self.assertEqual(registered, ["zerogpu_placeholder"])
+        self.assertIsNone(app.zerogpu_placeholder())
 
 
 class SpaceKindTests(unittest.TestCase):

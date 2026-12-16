@@ -3,12 +3,22 @@
 Llama-4-Scout (109B parameters) does not fit a free Hugging Face Space, so this demo generates nothing: for each test
 message it shows what the base model, the base model with 3 solved examples and the adapted model wrote during the
 benchmark run, the expected answer, and whether each answer scored. Deployed as app.py by automation/space.py, with
-replay.json (built by automation/replay.py). Runs on the free CPU hardware.
+replay.json (built by automation/replay.py). Runs on the free CPU or on ZeroGPU (without using the GPU).
 """
 from __future__ import annotations
 
 import json
 from pathlib import Path
+
+try:  # a ZeroGPU Space stops at startup ("No @spaces.GPU function detected") without one GPU function, and a free
+    # account cannot move a ZeroGPU Space to the CPU: this one is registered and never called (no GPU time used)
+    import spaces
+
+    @spaces.GPU(duration=1)
+    def zerogpu_placeholder():
+        return None
+except ImportError:  # local machine or CPU Space
+    spaces = None
 
 HERE = Path(__file__).parent
 TASK_LABELS = {
