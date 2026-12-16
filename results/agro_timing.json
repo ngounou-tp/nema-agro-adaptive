@@ -1,7 +1,9 @@
 {
   "rows": 135,
+  "planned_rows": 135,
   "per_bucket": 15,
-  "batch_size": 2,
-  "load_s": 14.6,
-  "gen_s": 5011.0
+  "batch_size": 1,
+  "load_s": 0.0,
+  "gen_s": 19403.7,
+  "stopped_at_deadline": false
 }

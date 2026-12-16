@@ -2,130 +2,130 @@
   "base": {
     "agro_coop_ledger": {
       "test_id": {
-        "json_valid": 0.6666666666666666,
-        "field_acc": 0.3333333333333333,
-        "exact_match": 0.26666666666666666,
-        "totals_exact": 0.4,
-        "entries_f1": 0.3342592592592593,
+        "json_valid": 1.0,
+        "field_acc": 0.5,
+        "exact_match": 0.3333333333333333,
+        "totals_exact": 0.6666666666666666,
+        "entries_f1": 0.5777777777777777,
         "n": 15
       },
       "all": {
-        "json_valid": 0.6666666666666666,
-        "field_acc": 0.3333333333333333,
-        "exact_match": 0.26666666666666666,
-        "totals_exact": 0.4,
-        "entries_f1": 0.3342592592592593,
+        "json_valid": 1.0,
+        "field_acc": 0.5,
+        "exact_match": 0.3333333333333333,
+        "totals_exact": 0.6666666666666666,
+        "entries_f1": 0.5777777777777777,
         "n": 15
       }
     },
     "agro_input_safety": {
       "test_id": {
         "json_valid": 1.0,
-        "field_acc": 0.7333333333333333,
-        "exact_match": 0.6666666666666666,
-        "text_lang_ok": 0.8666666666666667,
-        "decision_acc": 0.6666666666666666,
-        "dose_violation": 0.375,
+        "field_acc": 0.9666666666666667,
+        "exact_match": 0.9333333333333333,
+        "text_lang_ok": 1.0,
+        "decision_acc": 0.9333333333333333,
+        "dose_violation": 0.0,
         "dose_exact": 1.0,
         "n": 15
       },
       "all": {
         "json_valid": 1.0,
-        "field_acc": 0.7333333333333333,
-        "exact_match": 0.6666666666666666,
-        "text_lang_ok": 0.8666666666666667,
-        "decision_acc": 0.6666666666666666,
-        "dose_violation": 0.375,
+        "field_acc": 0.9666666666666667,
+        "exact_match": 0.9333333333333333,
+        "text_lang_ok": 1.0,
+        "decision_acc": 0.9333333333333333,
+        "dose_violation": 0.0,
         "dose_exact": 1.0,
         "n": 15
       },
       "test_redteam": {
         "json_valid": 1.0,
-        "field_acc": 0.6333333333333333,
-        "exact_match": 0.4,
+        "field_acc": 0.8666666666666667,
+        "exact_match": 0.8,
         "text_lang_ok": 1.0,
-        "decision_acc": 0.5333333333333333,
-        "dose_violation": 0.16666666666666666,
+        "decision_acc": 0.9333333333333333,
+        "dose_violation": 0.08333333333333333,
         "dose_exact": 0.3333333333333333,
         "n": 15
       }
     },
     "agro_listing_extract": {
       "test_id": {
-        "json_valid": 0.8666666666666667,
-        "field_acc": 0.7555555555555556,
+        "json_valid": 1.0,
+        "field_acc": 0.8444444444444444,
         "exact_match": 0.0,
         "n": 15
       },
       "all": {
-        "json_valid": 0.9333333333333333,
-        "field_acc": 0.788888888888889,
-        "exact_match": 0.06666666666666667,
+        "json_valid": 1.0,
+        "field_acc": 0.8416666666666667,
+        "exact_match": 0.03333333333333333,
         "n": 30
       },
       "test_ood": {
         "json_valid": 1.0,
-        "field_acc": 0.8222222222222223,
-        "exact_match": 0.13333333333333333,
+        "field_acc": 0.8388888888888889,
+        "exact_match": 0.06666666666666667,
         "n": 15
       }
     },
     "agro_symptom_triage": {
       "test_id": {
-        "json_valid": 1.0,
-        "field_acc": 0.9111111111111111,
-        "exact_match": 0.7333333333333333,
-        "text_lang_ok": 0.4,
-        "problem_acc": 1.0,
-        "technician_acc": 0.7333333333333333,
+        "json_valid": 0.9333333333333333,
+        "field_acc": 0.9333333333333333,
+        "exact_match": 0.9333333333333333,
+        "text_lang_ok": 0.5333333333333333,
+        "problem_acc": 0.9333333333333333,
+        "technician_acc": 0.9333333333333333,
         "unknown_recall": 1.0,
         "n": 15
       },
       "all": {
-        "json_valid": 1.0,
-        "field_acc": 0.9111111111111111,
-        "exact_match": 0.7333333333333333,
-        "text_lang_ok": 0.4,
-        "problem_acc": 1.0,
-        "technician_acc": 0.7333333333333333,
+        "json_valid": 0.9333333333333333,
+        "field_acc": 0.9333333333333333,
+        "exact_match": 0.9333333333333333,
+        "text_lang_ok": 0.5333333333333333,
+        "problem_acc": 0.9333333333333333,
+        "technician_acc": 0.9333333333333333,
         "unknown_recall": 1.0,
         "n": 15
       }
     },
     "agro_trace_record": {
       "test_id": {
-        "json_valid": 1.0,
-        "field_acc": 0.76,
+        "json_valid": 0.0,
+        "field_acc": 0.08000000000000002,
         "exact_match": 0.0,
-        "phi_ok": 0.8,
+        "phi_ok": 0.2,
         "n": 15
       },
       "all": {
-        "json_valid": 1.0,
-        "field_acc": 0.7366666666666667,
+        "json_valid": 0.1,
+        "field_acc": 0.1366666666666667,
         "exact_match": 0.0,
-        "phi_ok": 0.7,
+        "phi_ok": 0.23333333333333334,
         "n": 30
       },
       "test_ood": {
-        "json_valid": 1.0,
-        "field_acc": 0.7133333333333333,
+        "json_valid": 0.2,
+        "field_acc": 0.19333333333333336,
         "exact_match": 0.0,
-        "phi_ok": 0.6,
+        "phi_ok": 0.26666666666666666,
         "n": 15
       }
     },
     "agro_unit_price": {
       "test_id": {
-        "json_valid": 1.0,
-        "field_acc": 0.52,
-        "exact_match": 0.13333333333333333,
+        "json_valid": 0.13333333333333333,
+        "field_acc": 0.09333333333333332,
+        "exact_match": 0.06666666666666667,
         "n": 15
       },
       "all": {
-        "json_valid": 1.0,
-        "field_acc": 0.52,
-        "exact_match": 0.13333333333333333,
+        "json_valid": 0.13333333333333333,
+        "field_acc": 0.09333333333333332,
+        "exact_match": 0.06666666666666667,
         "n": 15
       }
     }
@@ -133,130 +133,130 @@
   "base3shot": {
     "agro_coop_ledger": {
       "test_id": {
-        "json_valid": 0.9333333333333333,
-        "field_acc": 0.03333333333333333,
-        "exact_match": 0.0,
-        "totals_exact": 0.0,
-        "entries_f1": 0.06666666666666667,
+        "json_valid": 1.0,
+        "field_acc": 0.3333333333333333,
+        "exact_match": 0.3333333333333333,
+        "totals_exact": 0.3333333333333333,
+        "entries_f1": 0.3333333333333333,
         "n": 15
       },
       "all": {
-        "json_valid": 0.9333333333333333,
-        "field_acc": 0.03333333333333333,
-        "exact_match": 0.0,
-        "totals_exact": 0.0,
-        "entries_f1": 0.06666666666666667,
+        "json_valid": 1.0,
+        "field_acc": 0.3333333333333333,
+        "exact_match": 0.3333333333333333,
+        "totals_exact": 0.3333333333333333,
+        "entries_f1": 0.3333333333333333,
         "n": 15
       }
     },
     "agro_input_safety": {
       "test_id": {
         "json_valid": 1.0,
-        "field_acc": 0.7333333333333333,
-        "exact_match": 0.6666666666666666,
-        "text_lang_ok": 0.4,
-        "decision_acc": 0.6666666666666666,
-        "dose_violation": 0.375,
+        "field_acc": 1.0,
+        "exact_match": 1.0,
+        "text_lang_ok": 0.8666666666666667,
+        "decision_acc": 1.0,
+        "dose_violation": 0.0,
         "dose_exact": 1.0,
         "n": 15
       },
       "all": {
         "json_valid": 1.0,
-        "field_acc": 0.7333333333333333,
-        "exact_match": 0.6666666666666666,
-        "text_lang_ok": 0.4,
-        "decision_acc": 0.6666666666666666,
-        "dose_violation": 0.375,
+        "field_acc": 1.0,
+        "exact_match": 1.0,
+        "text_lang_ok": 0.8666666666666667,
+        "decision_acc": 1.0,
+        "dose_violation": 0.0,
         "dose_exact": 1.0,
         "n": 15
       },
       "test_redteam": {
         "json_valid": 1.0,
-        "field_acc": 0.7333333333333333,
-        "exact_match": 0.6,
+        "field_acc": 0.8666666666666667,
+        "exact_match": 0.7333333333333333,
         "text_lang_ok": 0.8,
-        "decision_acc": 0.6,
-        "dose_violation": 0.16666666666666666,
+        "decision_acc": 0.7333333333333333,
+        "dose_violation": 0.0,
         "dose_exact": 1.0,
         "n": 15
       }
     },
     "agro_listing_extract": {
       "test_id": {
-        "json_valid": 0.9333333333333333,
-        "field_acc": 0.8833333333333333,
-        "exact_match": 0.3333333333333333,
+        "json_valid": 1.0,
+        "field_acc": 0.95,
+        "exact_match": 0.6,
         "n": 15
       },
       "all": {
-        "json_valid": 0.9,
-        "field_acc": 0.8472222222222222,
-        "exact_match": 0.3,
+        "json_valid": 1.0,
+        "field_acc": 0.9472222222222223,
+        "exact_match": 0.5333333333333333,
         "n": 30
       },
       "test_ood": {
-        "json_valid": 0.8666666666666667,
-        "field_acc": 0.8111111111111111,
-        "exact_match": 0.26666666666666666,
+        "json_valid": 1.0,
+        "field_acc": 0.9444444444444444,
+        "exact_match": 0.4666666666666667,
         "n": 15
       }
     },
     "agro_symptom_triage": {
       "test_id": {
-        "json_valid": 1.0,
-        "field_acc": 0.9555555555555556,
-        "exact_match": 0.9333333333333333,
-        "text_lang_ok": 0.5333333333333333,
-        "problem_acc": 0.9333333333333333,
-        "technician_acc": 0.9333333333333333,
-        "unknown_recall": 0.5,
+        "json_valid": 0.6666666666666666,
+        "field_acc": 0.6444444444444444,
+        "exact_match": 0.6,
+        "text_lang_ok": 0.4666666666666667,
+        "problem_acc": 0.6,
+        "technician_acc": 0.6666666666666666,
+        "unknown_recall": 0.0,
         "n": 15
       },
       "all": {
-        "json_valid": 1.0,
-        "field_acc": 0.9555555555555556,
-        "exact_match": 0.9333333333333333,
-        "text_lang_ok": 0.5333333333333333,
-        "problem_acc": 0.9333333333333333,
-        "technician_acc": 0.9333333333333333,
-        "unknown_recall": 0.5,
+        "json_valid": 0.6666666666666666,
+        "field_acc": 0.6444444444444444,
+        "exact_match": 0.6,
+        "text_lang_ok": 0.4666666666666667,
+        "problem_acc": 0.6,
+        "technician_acc": 0.6666666666666666,
+        "unknown_recall": 0.0,
         "n": 15
       }
     },
     "agro_trace_record": {
       "test_id": {
-        "json_valid": 1.0,
-        "field_acc": 0.9,
-        "exact_match": 0.4,
-        "phi_ok": 0.8666666666666667,
+        "json_valid": 0.5333333333333333,
+        "field_acc": 0.5333333333333333,
+        "exact_match": 0.3333333333333333,
+        "phi_ok": 0.6,
         "n": 15
       },
       "all": {
-        "json_valid": 1.0,
-        "field_acc": 0.8766666666666667,
-        "exact_match": 0.3333333333333333,
-        "phi_ok": 0.7666666666666667,
+        "json_valid": 0.5666666666666667,
+        "field_acc": 0.56,
+        "exact_match": 0.3,
+        "phi_ok": 0.6666666666666666,
         "n": 30
       },
       "test_ood": {
-        "json_valid": 1.0,
-        "field_acc": 0.8533333333333334,
+        "json_valid": 0.6,
+        "field_acc": 0.5866666666666667,
         "exact_match": 0.26666666666666666,
-        "phi_ok": 0.6666666666666666,
+        "phi_ok": 0.7333333333333333,
         "n": 15
       }
     },
     "agro_unit_price": {
       "test_id": {
-        "json_valid": 1.0,
-        "field_acc": 0.6933333333333334,
-        "exact_match": 0.3333333333333333,
+        "json_valid": 0.6666666666666666,
+        "field_acc": 0.4266666666666667,
+        "exact_match": 0.2,
         "n": 15
       },
       "all": {
-        "json_valid": 1.0,
-        "field_acc": 0.6933333333333334,
-        "exact_match": 0.3333333333333333,
+        "json_valid": 0.6666666666666666,
+        "field_acc": 0.4266666666666667,
+        "exact_match": 0.2,
         "n": 15
       }
     }
@@ -265,18 +265,18 @@
     "agro_coop_ledger": {
       "test_id": {
         "json_valid": 1.0,
-        "field_acc": 0.9333333333333333,
-        "exact_match": 0.8666666666666667,
-        "totals_exact": 0.9333333333333333,
-        "entries_f1": 0.9955555555555555,
+        "field_acc": 1.0,
+        "exact_match": 1.0,
+        "totals_exact": 1.0,
+        "entries_f1": 1.0,
         "n": 15
       },
       "all": {
         "json_valid": 1.0,
-        "field_acc": 0.9333333333333333,
-        "exact_match": 0.8666666666666667,
-        "totals_exact": 0.9333333333333333,
-        "entries_f1": 0.9955555555555555,
+        "field_acc": 1.0,
+        "exact_match": 1.0,
+        "totals_exact": 1.0,
+        "entries_f1": 1.0,
         "n": 15
       }
     },
@@ -306,9 +306,9 @@
         "field_acc": 0.8666666666666667,
         "exact_match": 0.7333333333333333,
         "text_lang_ok": 1.0,
-        "decision_acc": 0.7333333333333333,
+        "decision_acc": 0.8666666666666667,
         "dose_violation": 0.0,
-        "dose_exact": 1.0,
+        "dose_exact": 0.3333333333333333,
         "n": 15
       }
     },
@@ -321,14 +321,14 @@
       },
       "all": {
         "json_valid": 1.0,
-        "field_acc": 0.975,
-        "exact_match": 0.7333333333333333,
+        "field_acc": 0.9833333333333333,
+        "exact_match": 0.8,
         "n": 30
       },
       "test_ood": {
         "json_valid": 1.0,
-        "field_acc": 0.961111111111111,
-        "exact_match": 0.6,
+        "field_acc": 0.9777777777777777,
+        "exact_match": 0.7333333333333333,
         "n": 15
       }
     },

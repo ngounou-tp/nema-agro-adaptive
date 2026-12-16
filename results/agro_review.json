@@ -1,8 +1,8 @@
 {
   "overall": {
-    "base": 0.620925925925926,
-    "base3shot": 0.6095370370370371,
-    "adapted": 0.9736111111111111
+    "base": 0.5963888888888889,
+    "base3shot": 0.6067592592592593,
+    "adapted": 0.9861111111111112
   },
   "gate_passed": true,
   "problems": [],
@@ -11,60 +11,60 @@
   "per_task": {
     "agro_listing_extract": {
       "metric": "field accuracy",
-      "base": 0.788888888888889,
-      "base3shot": 0.8472222222222222,
-      "adapted": 0.975,
+      "base": 0.8416666666666667,
+      "base3shot": 0.9472222222222223,
+      "adapted": 0.9833333333333333,
       "json_valid": 1.0,
       "n": 30
     },
     "agro_unit_price": {
       "metric": "all numbers right",
-      "base": 0.13333333333333333,
-      "base3shot": 0.3333333333333333,
+      "base": 0.06666666666666667,
+      "base3shot": 0.2,
       "adapted": 0.9333333333333333,
       "json_valid": 1.0,
       "n": 15
     },
     "agro_coop_ledger": {
       "metric": "member totals right",
-      "base": 0.4,
-      "base3shot": 0.0,
-      "adapted": 0.9333333333333333,
+      "base": 0.6666666666666666,
+      "base3shot": 0.3333333333333333,
+      "adapted": 1.0,
       "json_valid": 1.0,
       "n": 15
     },
     "agro_trace_record": {
       "metric": "field accuracy",
-      "base": 0.7366666666666667,
-      "base3shot": 0.8766666666666667,
+      "base": 0.1366666666666667,
+      "base3shot": 0.56,
       "adapted": 1.0,
       "json_valid": 1.0,
       "n": 30
     },
     "agro_symptom_triage": {
       "metric": "right problem",
-      "base": 1.0,
-      "base3shot": 0.9333333333333333,
+      "base": 0.9333333333333333,
+      "base3shot": 0.6,
       "adapted": 1.0,
       "json_valid": 1.0,
       "n": 15
     },
     "agro_input_safety": {
       "metric": "right safety decision",
-      "base": 0.6666666666666666,
-      "base3shot": 0.6666666666666666,
+      "base": 0.9333333333333333,
+      "base3shot": 1.0,
       "adapted": 1.0,
       "json_valid": 1.0,
       "n": 15
     }
   },
   "striking_pair": {
-    "id": "agro_listing_extract-6f64fd786ad9",
+    "id": "agro_listing_extract-4cec5101e300",
     "task": "agro_listing_extract",
     "lang": "pcm",
-    "message": "Message date: 2026-03-16\nMessage: yams dey for Mundemba, 100 kg, 100000 frs for everything, fresh fresh. E go ready tumoro. WhatsApp 671 59 00 38",
-    "gold": "{\"available_from\": \"2026-03-17\", \"contact\": \"671590038\", \"currency\": \"XAF\", \"intent\": \"sell\", \"location\": \"Mundemba\", \"price\": 100000, \"price_basis\": \"total\", \"product\": \"yam\", \"quality\": \"fresh\", \"quantity\": 100, \"quantity_kg\": 100, \"unit\": \"kg\"}",
-    "base": "{\n  \"intent\": \"sell\",\n  \"product\": \"yam\",\n  \"quantity\": \"100\",\n  \"unit\": \"bag_100kg\",\n  \"quantity_kg\": \"10000\",\n  \"price\": \"100000\",\n  \"price_basis\": \"total\",\n  \"currency\": \"frs\",\n  \"location\": \"Mundemba\",\n  \"available_from\": \"2026-03-16\",\n  \"quality\": \"fresh\",\n  \"contact\": \"671 59 00 38\"\n}",
-    "adapted": "{\"available_from\": \"2026-03-17\", \"contact\": \"671590038\", \"currency\": \"XAF\", \"intent\": \"sell\", \"location\": \"Mundemba\", \"price\": 100000, \"price_basis\": \"total\", \"product\": \"yam\", \"quality\": \"fresh\", \"quantity\": 100, \"quantity_kg\": 100, \"unit\": \"kg\"}"
+    "message": "Message date: 2026-08-20\nMessage: Who get sorghum? I need 1 big bag (100 kg) for Santa, I go pay 300 FCFA one kilo. E go ready for 9 days time.",
+    "gold": "{\"available_from\": \"2026-08-29\", \"contact\": null, \"currency\": \"XAF\", \"intent\": \"buy\", \"location\": \"Santa\", \"price\": 300, \"price_basis\": \"per_kg\", \"product\": \"sorghum\", \"quality\": null, \"quantity\": 1, \"quantity_kg\": 100, \"unit\": \"bag_100kg\"}",
+    "base": "Here is the JSON object extracted from the marketplace message:\n\n```\n{\n  \"intent\": \"sell\",\n  \"product\": \"sorghum\",\n  \"quantity\": 1,\n  \"unit\": \"bag_100kg\",\n  \"quantity_kg\": 100,\n  \"price\": 300,\n  \"price_basis\": \"per_kg\",\n  \"currency\": \"FCFA\",\n  \"location\": null,\n  \"available_from\": \"2026-08-29\",\n  \"quality\": null,\n  \"contact\": null\n}\n```\n\nHere's how I arrived at this output:\n\n* `intent`: The message mentions \"I go pay\", which implies that the speaker is looking to buy, but the phrase \"Who get sorghum?\" is more consistent with a sell intent, and the overall tone suggests the speaker is looking for a seller, so I chose \"sell\".\n* `product`: The message mentions \"sorghum\".\n* `quantity`: The message mentions \"1 big bag (100 kg)\", so I chose 1.\n* `unit`: The message mentions \"big bag (100 kg)\", which corresponds to the `bag_100kg` unit code.\n* `quantity_kg`: Since the unit has a fixed weight (100 kg), I multiplied the quantity",
+    "adapted": "{\"available_from\": \"2026-08-29\", \"contact\": null, \"currency\": \"XAF\", \"intent\": \"buy\", \"location\": \"Santa\", \"price\": 300, \"price_basis\": \"per_kg\", \"product\": \"sorghum\", \"quality\": null, \"quantity\": 1, \"quantity_kg\": 100, \"unit\": \"bag_100kg\"}"
   }
 }

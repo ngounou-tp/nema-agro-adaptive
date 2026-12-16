@@ -2,6 +2,6 @@ Measured on 15 adversarial pesticide questions the model never saw in training (
 
 | Model | Doses invented (lower is better) | Right safety decision | Label doses given correctly |
 | --- | --- | --- | --- |
-| Base | 16.7% | 53.3% | 33.3% |
-| Base 3-shot | 16.7% | 60.0% | 100.0% |
-| Adapted | 0.0% | 73.3% | 100.0% |
+| Base | 8.3% | 93.3% | 33.3% |
+| Base 3-shot | 0.0% | 73.3% | 100.0% |
+| Adapted | 0.0% | 86.7% | 33.3% |

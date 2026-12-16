@@ -1,19 +1,17 @@
 {
   "per_bucket": 15,
-  "batch_size": 2,
-  "eval_seconds": 5028,
-  "eval_time": "84 minutes",
+  "batch_size": 1,
+  "eval_seconds": 19405,
+  "eval_time": "5 h 23 min",
   "gpu": "Tesla T4",
   "gpu_count": 2,
-  "base": "Qwen/Qwen3-4B-Base",
+  "base": "meta-llama/Llama-4-Scout-17B-16E-Instruct",
   "adapter": "ngounou-tp/nema-agro-lora",
-  "commit": "9822665742b5088c20d04705e53ce022f73a1b99",
+  "commit": "d0e960f127e0cc744ef1c7ea803328edb37e5877",
   "examples": 135,
-  "trial": {
-    "rows": 45,
-    "per_bucket": 5,
-    "batch_size": 2,
-    "load_s": 68.1,
-    "gen_s": 1718.9
-  }
+  "planned_examples": 135,
+  "stopped_at_deadline": false,
+  "trial": {},
+  "quant": "UD-Q2_K_XL",
+  "engine": "llama.cpp, base quantised as UD-Q2_K_XL (unsloth/Llama-4-Scout-17B-16E-Instruct-GGUF), adapter converted to GGUF (f16)"
 }
